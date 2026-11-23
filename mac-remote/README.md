@@ -48,6 +48,7 @@ puis utilise l'adresse en `100.x.y.z` affichée par le script.
 | Tape à un doigt | Clic (deux tapes rapides : double-clic) |
 | Tape à deux doigts | Clic droit |
 | Glisser à deux doigts | Défilement |
+| Appui long (½ s), puis glisser | Glisser-déposer (le curseur s'entoure de vert) |
 | Tape, puis glisser aussitôt | Glisser-déposer |
 
 Les mêmes gestes marchent directement sur l'image du Mac, là où se pose le doigt :
@@ -59,6 +60,7 @@ Les mêmes gestes marchent directement sur l'image du Mac, là où se pose le do
 | Tape sur le curseur | Clic exactement là où il est, sans le déplacer |
 | Tape à deux doigts | Clic droit |
 | Glisser à deux doigts | Défilement de ce qui est sous les doigts |
+| Appui long (½ s) sur un élément, puis glisser | Glisser-déposer de cet élément |
 | Tape, puis glisser aussitôt | Glisser-déposer |
 
 iPhone tenu à l'horizontale : l'écran du Mac s'affiche seul, en grand ; le clavier et le
@@ -67,6 +69,10 @@ trackpad reviennent à la verticale.
 | Clavier | Effet |
 |---|---|
 | ⌘, ctrl, opt, ⇧ | S'appliquent à la touche suivante (⌘ puis c = copier) |
+
+Plusieurs écrans : l'image montre l'écran où se trouve le curseur. La pastille « Écran 1/2 »,
+en haut à droite de l'image, passe à l'écran suivant ; au trackpad, pousser le curseur au-delà
+du bord d'un écran le fait passer sur l'écran voisin, et l'image suit.
 
 ## Options
 
@@ -119,7 +125,7 @@ ferme en plus l'accès par le réseau local.
 - Pas de son.
 - L'image garde le format de l'écran du Mac (bandes noires) ; BetterDisplay permet de
   créer un écran virtuel au format du téléphone.
-- Seul l'écran principal est capturé, un seul téléphone à la fois.
+- Un écran affiché à la fois (celui du curseur), un seul téléphone à la fois.
 - Capture par ScreenCaptureKit (macOS 12.3+), repli sur mss (moins de 10 images/s en Retina).
 - Encodage logiciel : 30 images/s en 1920×1200 sur un MacBook Pro Intel, au prix de deux
   cœurs ; baisse `--max-width` si l'image saccade.

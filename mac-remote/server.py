@@ -61,19 +61,24 @@ DOUBLE_CLICK_PX = 6
 
 
 class DummyInput:
-    """Remplace Quartz hors macOS : journalise et simule un curseur."""
+    """Remplace Quartz hors macOS : journalise et simule un curseur et deux écrans."""
 
     def __init__(self):
         self.w, self.h = 1440.0, 900.0
         self.x, self.y = self.w / 2, self.h / 2
         self.events = []
+        self.display, self.n_displays = 0, 2
 
     def _log(self, *a):
         self.events.append(a)
         log.info("entrée %s", a)
 
     def cursor(self):
-        return self.x / self.w, self.y / self.h
+        return self.x / self.w, self.y / self.h, self.display, self.n_displays
+
+    def next_display(self):
+        self.display = (self.display + 1) % self.n_displays
+        self._log("display", self.display + 1)
 
     def move(self, dx, dy):
         self.x = min(max(self.x + dx, 0), self.w - 1)
@@ -82,8 +87,8 @@ class DummyInput:
     def move_to(self, nx, ny):
         self.x, self.y = nx * self.w, ny * self.h
 
-    def button(self, button, down):
-        self._log("button", button, "down" if down else "up")
+    def button(self, button, down, drag=False):
+        self._log("button", button, "down" if down else "up", *(["drag"] if drag else []))
 
     def scroll(self, dx, dy):
         self._log("scroll", round(dx), round(dy))
@@ -178,6 +183,8 @@ class QuartzInput:
             "alt": Q.kCGEventFlagMaskAlternate, "shift": Q.kCGEventFlagMaskShift,
         }
         self.keycodes = self._read_layout()
+        self.display = Q.CGMainDisplayID()
+        self._displays_cache, self._displays_t = [], -1.0
 
     def _read_layout(self):
         """Caractère -> code de touche pour la disposition active (AZERTY, etc.).
@@ -208,53 +215,118 @@ class QuartzInput:
             return {}
         return table
 
+    # -- écrans : l'image montre l'écran où se trouve le curseur.
+
+    def _displays(self):
+        """[(id, x, y, w, h)] des écrans actifs (hors recopies), principal en premier ;
+        relu au plus une fois par seconde (écran branché ou débranché)."""
+        now = time.monotonic()
+        if now - self._displays_t > 1.0:
+            Q = self.Q
+            err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
+            main = Q.CGMainDisplayID()
+            found = []
+            for d in (ids[:n] if not err else [main]):
+                if Q.CGDisplayMirrorsDisplay(d):
+                    continue
+                b = Q.CGDisplayBounds(d)
+                found.append((d, b.origin.x, b.origin.y, b.size.width, b.size.height))
+            found.sort(key=lambda e: (e[0] != main, e[1], e[2]))
+            self._displays_cache, self._displays_t = found or self._displays_cache, now
+        return self._displays_cache
+
+    def _display_at(self, x, y):
+        for e in self._displays():
+            if e[1] <= x < e[1] + e[3] and e[2] <= y < e[2] + e[4]:
+                return e
+        return None
+
+    def _current(self):
+        ds = self._displays()
+        cur = next((e for e in ds if e[0] == self.display), None)
+        if cur is None:  # écran débranché : retour au principal
+            cur = ds[0]
+            self.display = cur[0]
+        return cur
+
     def _bounds(self):
-        b = self.Q.CGDisplayBounds(self.Q.CGMainDisplayID())
-        return b.origin.x, b.origin.y, b.size.width, b.size.height
+        return self._current()[1:]
 
     def _pos(self):
         p = self.Q.CGEventGetLocation(self.Q.CGEventCreate(None))
         return p.x, p.y
 
     def cursor(self):
-        ox, oy, w, h = self._bounds()
-        x, y = self._pos()
-        return (x - ox) / w, (y - oy) / h
+        """(x, y) relatifs à l'écran affiché, numéro de cet écran, nombre d'écrans.
 
-    def _post_mouse(self, kind, x, y, button=0):
+        Si le curseur est passé sur un autre écran (trackpad, souris du Mac), l'image suit."""
+        x, y = self._pos()
+        here = self._display_at(x, y)
+        if here and here[0] != self.display:
+            self.display = here[0]
+        ds = self._displays()
+        _, ox, oy, w, h = cur = self._current()
+        return (x - ox) / w, (y - oy) / h, ds.index(cur), len(ds)
+
+    def next_display(self):
+        """Affiche l'écran suivant : le curseur part au centre de celui-ci."""
+        ds = self._displays()
+        if len(ds) < 2:
+            return
+        i = (ds.index(self._current()) + 1) % len(ds)
+        d, ox, oy, w, h = ds[i]
+        self.display = d
+        self._goto(ox + w / 2, oy + h / 2)
+
+    def _post_mouse(self, kind, x, y, button=0, delta=None):
         Q = self.Q
         ev = Q.CGEventCreateMouseEvent(None, kind, (x, y), button)
         Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventClickState, self.click_state)
+        if delta:  # certaines apps lisent le déplacement relatif d'un glisser
+            Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventDeltaX, int(round(delta[0])))
+            Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventDeltaY, int(round(delta[1])))
         Q.CGEventPost(Q.kCGHIDEventTap, ev)
 
     def _goto(self, x, y):
         Q = self.Q
-        ox, oy, w, h = self._bounds()
-        x = min(max(x, ox), ox + w - 1)
-        y = min(max(y, oy), oy + h - 1)
+        here = self._display_at(x, y)
+        if here is None:  # hors de tout écran : on reste au bord de l'écran affiché
+            ox, oy, w, h = self._bounds()
+            x = min(max(x, ox), ox + w - 1)
+            y = min(max(y, oy), oy + h - 1)
+        else:  # passage sur un écran voisin : l'image suit
+            self.display = here[0]
+        px, py = self._pos()
+        delta = (x - px, y - py)
         if "left" in self.down:
-            self._post_mouse(Q.kCGEventLeftMouseDragged, x, y, Q.kCGMouseButtonLeft)
+            self._post_mouse(Q.kCGEventLeftMouseDragged, x, y, Q.kCGMouseButtonLeft, delta)
         elif "right" in self.down:
-            self._post_mouse(Q.kCGEventRightMouseDragged, x, y, Q.kCGMouseButtonRight)
+            self._post_mouse(Q.kCGEventRightMouseDragged, x, y, Q.kCGMouseButtonRight, delta)
         else:
-            self._post_mouse(Q.kCGEventMouseMoved, x, y)
+            self._post_mouse(Q.kCGEventMouseMoved, x, y, delta=delta)
 
     def move(self, dx, dy):
         x, y = self._pos()
         self._goto(x + dx, y + dy)
 
     def move_to(self, nx, ny):
+        # Une position sur l'image reste sur l'écran affiché (le bord droit, x = 1,
+        # appartiendrait sinon à l'écran voisin).
         ox, oy, w, h = self._bounds()
-        self._goto(ox + nx * w, oy + ny * h)
+        self._goto(ox + min(nx * w, w - 1), oy + min(ny * h, h - 1))
 
-    def button(self, button, down):
+    def button(self, button, down, drag=False):
+        """`drag` : appui qui commence un glisser-déposer, jamais compté comme double-clic
+        (sinon « tape puis glisser » ouvrirait le fichier dans le Finder)."""
         Q = self.Q
         x, y = self._pos()
         left = button == "left"
         if down:
             t, lx, ly, lb = self.last_click
             near = abs(x - lx) <= DOUBLE_CLICK_PX and abs(y - ly) <= DOUBLE_CLICK_PX
-            if lb == button and near and time.monotonic() - t < DOUBLE_CLICK_S:
+            if drag:
+                self.click_state = 1
+            elif lb == button and near and time.monotonic() - t < DOUBLE_CLICK_S:
                 self.click_state = min(self.click_state + 1, 3)
             else:
                 self.click_state = 1
@@ -302,7 +374,10 @@ def handle_input(inp, msg):
     elif t == "moveto":
         inp.move_to(min(max(float(msg["x"]), 0), 1), min(max(float(msg["y"]), 0), 1))
     elif t in ("down", "up"):
-        inp.button("right" if msg.get("b") == "right" else "left", t == "down")
+        inp.button("right" if msg.get("b") == "right" else "left", t == "down",
+                   drag=bool(msg.get("drag")))
+    elif t == "display":
+        inp.next_display()
     elif t == "scroll":
         inp.scroll(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
     elif t == "key":
@@ -327,34 +402,44 @@ def _even_size(w, h, max_width):
 
 
 class ScreenSource:
-    """Capture de l'écran principal, convertie en yuv420p dans un fil dédié.
+    """Capture de l'écran affiché (`inp.display`, celui du curseur), convertie en yuv420p
+    dans un fil dédié.
 
     ScreenCaptureKit (macOS 12.3+) livre des images déjà réduites, à la cadence
     voulue ; mss (CGWindowListCreateImage) sert de repli : ~100 ms par image sur
     un écran Retina, soit moins de 10 images/s quelle que soit --max-width.
     """
 
-    def __init__(self, max_width, fps=30):
-        self.max_width, self.fps = max_width, fps
+    def __init__(self, max_width, fps=30, inp=None):
+        self.max_width, self.fps, self.inp = max_width, fps, inp
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.sct = None
         self.sck = None  # démarré à la première image demandée, pas au lancement
         self.sck_failed = False
         self._resume = False
 
-    def _start_sck(self):
+    def _wanted(self):
+        import Quartz as Q
+        return getattr(self.inp, "display", None) or Q.CGMainDisplayID()
+
+    def _start_sck(self, display):
         try:
-            self.sck = _SCKCapture(self.max_width, self.fps)
-            log.info("capture : ScreenCaptureKit, %dx%d", self.sck.width, self.sck.height)
+            self.sck = _SCKCapture(self.max_width, self.fps, display)
+            log.info("capture : ScreenCaptureKit, écran %s, %dx%d",
+                     display, self.sck.width, self.sck.height)
         except Exception as e:  # noqa: BLE001
             self.sck_failed = True
             log.warning("ScreenCaptureKit indisponible (%s) : repli sur mss, plus lent", e)
 
-    def _grab_mss(self):
+    def _grab_mss(self, display):
         if self.sct is None:
             import mss
             self.sct = (getattr(mss, "MSS", None) or mss.mss)()
-        shot = self.sct.grab(self.sct.monitors[1])
+        import Quartz as Q
+        err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
+        ids = list(ids[:n]) if not err else []
+        i = ids.index(display) + 1 if display in ids else 1  # mss suit le même ordre
+        shot = self.sct.grab(self.sct.monitors[min(i, len(self.sct.monitors) - 1)])
         return np.frombuffer(shot.raw, dtype=np.uint8).reshape(shot.height, shot.width, 4)
 
     def resume(self):
@@ -363,12 +448,16 @@ class ScreenSource:
 
     def _grab(self):
         resume, self._resume = self._resume, False
+        display = self._wanted()
         if self.sck is not None and self.sck.stopped and resume:
             self.sck = None
+        if self.sck is not None and self.sck.display != display:  # autre écran affiché
+            self.sck.stop()
+            self.sck = None
         if self.sck is None and not self.sck_failed:
-            self._start_sck()
+            self._start_sck(display)
         sck = self.sck
-        arr = sck.latest(timeout=1.0) if sck else self._grab_mss()
+        arr = sck.latest(timeout=1.0) if sck else self._grab_mss(display)
         if arr is None:  # pas encore d'image, ou capture arrêtée depuis macOS : noir
             arr = np.zeros((sck.height, sck.width, 4), np.uint8)
         w, h = _even_size(arr.shape[1], arr.shape[0], self.max_width)
@@ -445,9 +534,9 @@ def _sck_runtime():
 
 
 class _SCKCapture:
-    """Flux ScreenCaptureKit de l'écran principal ; garde la dernière image BGRA."""
+    """Flux ScreenCaptureKit d'un écran ; garde la dernière image BGRA."""
 
-    def __init__(self, max_width, fps):
+    def __init__(self, max_width, fps, display_id):
         import Quartz as Q
 
         rt = _sck_runtime()
@@ -456,13 +545,14 @@ class _SCKCapture:
         self._arr = None
         self._stream = None
         self.stopped = False
+        self.display = display_id
 
         content, err = self._wait(SCK.SCShareableContent.getShareableContentWithCompletionHandler_)
         if err is not None or content is None:
             raise OSError(err)
-        main = Q.CGMainDisplayID()
-        display = next(d for d in content.displays() if d.displayID() == main)
-        mode = Q.CGDisplayCopyDisplayMode(main)
+        displays = {d.displayID(): d for d in content.displays()}
+        display = displays.get(display_id) or displays[Q.CGMainDisplayID()]
+        mode = Q.CGDisplayCopyDisplayMode(display.displayID())
         px_w = Q.CGDisplayModeGetPixelWidth(mode) if mode else display.width()
         px_h = Q.CGDisplayModeGetPixelHeight(mode) if mode else display.height()
         self.width, self.height = _even_size(px_w, px_h, max_width)
@@ -897,7 +987,8 @@ async def ws_handler(request):
                 pos = None
             if pos and pos != last:
                 last = pos
-                await ws.send_json({"t": "cursor", "x": round(pos[0], 4), "y": round(pos[1], 4)})
+                await ws.send_json({"t": "cursor", "x": round(pos[0], 4), "y": round(pos[1], 4),
+                                    "d": pos[2], "n": pos[3]})
             await asyncio.sleep(1 / 60)
 
     task = asyncio.create_task(push_cursor())
@@ -1024,7 +1115,7 @@ def main():
     else:
         check_permissions()
         inp = QuartzInput()
-        source = ScreenSource(args.max_width, args.fps)
+        source = ScreenSource(args.max_width, args.fps, inp)
 
     app = web.Application()
     app.update(token=load_token(args.new_token), password=load_password(), totp=load_totp(),

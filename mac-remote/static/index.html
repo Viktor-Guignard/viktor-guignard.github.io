@@ -37,6 +37,16 @@
     color: var(--ink-dim); font-size: 13px; white-space: nowrap;
   }
   #status[hidden] { display: none; }
+  /* Plusieurs écrans : pastille par-dessus l'image (visible aussi à l'horizontale). */
+  #btn-display {
+    position: absolute; right: 8px; top: 8px; z-index: 2;
+    appearance: none; border: 0; border-radius: 999px; padding: 7px 12px;
+    background: rgba(30,30,34,.78); color: var(--ink); font: inherit; font-size: 12px;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  #btn-display[hidden] { display: none; }
+  /* Glisser-déposer en cours : le curseur s'entoure de vert. */
+  #cursor.grab { filter: drop-shadow(0 0 3px var(--led)) drop-shadow(0 0 3px var(--led)); }
 
   #bar {
     flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 6px;
@@ -113,6 +123,7 @@
     <svg id="cursor" viewBox="0 0 18 18"><path d="M2 1l0 14 4-3.6 2.6 5.6 2.3-1-2.6-5.5 5.4-.3z"
       fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
     <div id="status">Connexion…</div>
+    <button id="btn-display" hidden aria-label="Afficher l'écran suivant">Écran 1/2</button>
   </div>
   <div id="bar">
     <button id="btn-pass" aria-label="Mot de passe ou code Google Authenticator">Sécurité</button>
@@ -138,7 +149,14 @@ function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(token)}`);
   ws.onopen = () => { queue.splice(0).forEach(m => ws.send(m)); };
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.t === 'cursor') placeCursor(m.x, m.y); };
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t !== 'cursor') return;
+    placeCursor(m.x, m.y);
+    const btn = $('btn-display');
+    btn.hidden = !(m.n > 1);
+    if (m.n > 1) btn.textContent = `Écran ${m.d + 1}/${m.n}`;
+  };
   ws.onclose = () => { ws = null; checkSession(); setTimeout(connectWS, 1000); };
 }
 /* Connexion par mot de passe : si la session a expiré, revenir à la page de connexion. */
@@ -232,11 +250,20 @@ function queueFlush() { if (!flushPending) { flushPending = true; requestAnimati
 
 /* Toucher directement l'image : les gestes du trackpad, mais en position absolue.
    Glisser = le curseur suit le doigt ; tape = clic sous le doigt ; tape à deux doigts =
-   clic droit ; deux doigts qui glissent = défilement ; tape puis glisser = glisser-déposer. */
+   clic droit ; deux doigts qui glissent = défilement ; appui long (ou tape) puis glisser =
+   glisser-déposer. */
 const NEAR_PX = 28;              // « au même endroit », pour un doigt
+const HOLD_MS = 450;             // appui long : le bouton reste enfoncé
 const touches = new Map();
 let sg = null;                   // geste en cours sur l'image
 let lastScreenTap = { t: 0, x: 0, y: 0 };
+
+/* Glisser-déposer : `drag: true` interdit au Mac d'y voir un double-clic. */
+function grab(on) {
+  if (on) send({ t: 'down', b: 'left', drag: true }); else send({ t: 'up', b: 'left' });
+  cursorEl.classList.toggle('grab', on);
+}
+function stopHold(gesture) { if (gesture && gesture.hold) { clearTimeout(gesture.hold); gesture.hold = null; } }
 function toScreen(cx, cy) {
   const r = videoRect(); if (!r) return null;
   const b = screenEl.getBoundingClientRect();
@@ -254,11 +281,20 @@ screenEl.addEventListener('pointerdown', e => {
     const p = toScreen(e.clientX, e.clientY);
     if (!p || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;      // bandes noires
     const now = performance.now();
-    sg = { t0: now, max: 1, travel: 0, drag: false, aimed: false, x0: e.clientX, y0: e.clientY };
-    const again = now - lastScreenTap.t < DRAG_MS + 80 &&
-      Math.hypot(e.clientX - lastScreenTap.x, e.clientY - lastScreenTap.y) < NEAR_PX;
-    if (again) { sg.drag = true; send({ t: 'down', b: 'left' }); }    // 2e clic, ou début de glisser
-  } else if (sg) sg.max = Math.max(sg.max, touches.size + 1);
+    sg = { t0: now, max: 1, travel: 0, drag: false, aimed: false, x0: e.clientX, y0: e.clientY,
+           again: now - lastScreenTap.t < DRAG_MS + 80 &&
+             Math.hypot(e.clientX - lastScreenTap.x, e.clientY - lastScreenTap.y) < NEAR_PX };
+    // 2e tape : double-clic si le doigt se relève, glisser-déposer s'il bouge (pointermove).
+    // Doigt immobile : appui long = bouton enfoncé, sous le doigt.
+    const gesture = sg;
+    sg.hold = setTimeout(() => {
+      gesture.hold = null;
+      if (sg !== gesture || gesture.drag || gesture.max > 1 || gesture.travel >= TAP_PX) return;
+      const q = toScreen(gesture.x0, gesture.y0);
+      if (q) send({ t: 'moveto', x: +q.x.toFixed(4), y: +q.y.toFixed(4) });
+      gesture.drag = true; grab(true);
+    }, HOLD_MS);
+  } else if (sg) { sg.max = Math.max(sg.max, touches.size + 1); stopHold(sg); }
   else return;
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { screenEl.setPointerCapture(e.pointerId); } catch (err) {}
@@ -269,7 +305,13 @@ screenEl.addEventListener('pointermove', e => {
   f.x = e.clientX; f.y = e.clientY;
   sg.travel += Math.hypot(dx, dy);
   if (sg.travel < TAP_PX) return;            // encore peut-être une tape
+  stopHold(sg);
   if (touches.size === 1 && sg.max === 1) {
+    if (sg.again && !sg.drag) {              // tape puis glisser : on saisit ce qui est là
+      const q = toScreen(sg.x0, sg.y0);
+      if (q) send({ t: 'moveto', x: +q.x.toFixed(4), y: +q.y.toFixed(4) });
+      sg.drag = true; grab(true);
+    }
     const p = toScreen(e.clientX, e.clientY); if (p) acc.pos = clamp01(p);
   } else if (touches.size >= 2) {
     if (!sg.aimed) {                         // le Mac fait défiler ce qui est sous le curseur
@@ -284,12 +326,15 @@ screenEl.addEventListener('pointermove', e => {
 });
 function screenUp(e) {
   if (!touches.delete(e.pointerId) || touches.size || !sg) return;
+  stopHold(sg);
   flush();
   const now = performance.now();
   const tap = sg.travel < TAP_PX && now - sg.t0 < TAP_MS + 50;
-  if (sg.drag) {                             // fin de glisser, ou 2e clic d'un double-clic
-    send({ t: 'up', b: 'left' });
-    if (tap) lastScreenTap.t = now;
+  if (sg.drag) {                             // fin du glisser-déposer
+    grab(false);
+  } else if (tap && sg.again && sg.max === 1) {  // 2e tape : double-clic (ou triple)
+    send({ t: 'down', b: 'left' }); send({ t: 'up', b: 'left' });
+    lastScreenTap.t = now;
   } else if (tap) {
     const b = sg.max >= 2 ? 'right' : 'left';
     const c = cursorClient();                // tape sur le curseur : clic sans le déplacer
@@ -314,8 +359,14 @@ pad.addEventListener('pointerdown', e => {
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (fingers.size === 1) {
     g = { t0: performance.now(), max: 1, travel: 0, drag: false };
-    if (g.t0 - lastTap < DRAG_MS) { g.drag = true; send({ t: 'down', b: 'left' }); }
-  } else if (g) g.max = Math.max(g.max, fingers.size);
+    g.again = g.t0 - lastTap < DRAG_MS;     // 2e tape : double-clic, ou glisser s'il bouge
+    const gesture = g;                       // appui long immobile : bouton enfoncé
+    g.hold = setTimeout(() => {
+      gesture.hold = null;
+      if (g !== gesture || gesture.drag || gesture.max > 1 || gesture.travel >= TAP_PX) return;
+      gesture.drag = true; grab(true);
+    }, HOLD_MS);
+  } else if (g) { g.max = Math.max(g.max, fingers.size); stopHold(g); }
 });
 pad.addEventListener('pointermove', e => {
   const f = fingers.get(e.pointerId); if (!f || !g) return;
@@ -323,7 +374,9 @@ pad.addEventListener('pointermove', e => {
   f.x = e.clientX; f.y = e.clientY;
   g.travel += Math.hypot(dx, dy);
   if (g.travel < TAP_PX) return;             // encore peut-être un tap
+  stopHold(g);
   if (fingers.size === 1 && g.max === 1) {
+    if (g.again && !g.drag) { g.drag = true; grab(true); }   // tape puis glisser
     const k = SPEED * (1 + Math.min(Math.hypot(dx, dy) / 12, 2));   // accélération
     acc.dx += dx * k; acc.dy += dy * k;
   } else if (fingers.size >= 2) {
@@ -333,10 +386,14 @@ pad.addEventListener('pointermove', e => {
 });
 function padUp(e) {
   if (!fingers.delete(e.pointerId) || fingers.size || !g) return;
+  stopHold(g);
   flush();
   const tap = g.travel < TAP_PX && performance.now() - g.t0 < TAP_MS;
-  if (g.drag) send({ t: 'up', b: 'left' });                 // fin de glisser, ou 2e clic
-  else if (tap) {
+  if (g.drag) grab(false);                                  // fin du glisser-déposer
+  else if (tap && g.again && g.max === 1) {                 // 2e tape : double-clic
+    send({ t: 'down', b: 'left' }); send({ t: 'up', b: 'left' });
+    lastTap = performance.now();
+  } else if (tap) {
     const b = g.max >= 2 ? 'right' : 'left';
     send({ t: 'down', b }); send({ t: 'up', b });
     if (b === 'left') lastTap = performance.now();
@@ -430,6 +487,11 @@ $('btn-layout').addEventListener('click', () => {
   symbols = false; render();
 });
 $('btn-pass').addEventListener('click', () => { location.href = '/password' + location.search; });
+/* La pastille « Écran » est posée sur l'image : ses touchers ne sont pas des gestes. */
+const btnDisplay = $('btn-display');
+for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+  btnDisplay.addEventListener(ev, e => e.stopPropagation());
+btnDisplay.addEventListener('pointerup', () => send({ t: 'display' }));
 $('btn-kb').addEventListener('click', () => {
   $('deck').classList.toggle('nokb');
   requestAnimationFrame(() => placeCursor());
