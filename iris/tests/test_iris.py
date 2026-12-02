@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import socket
+import tempfile
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 import numpy as np
@@ -14,11 +15,15 @@ from fastapi.testclient import TestClient
 
 from server.app import create_app, origin_allowed, trim_history
 from server.config import Config
+from server.gemini import to_contents, to_declarations
 from server.llm import SentenceSplitter, ThinkFilter
 from server.prompt import build_system_prompt, french_now
+from server.reminders import Reminders, describe, next_occurrence, parse_when
 from server.stt import is_phantom
+from server.store import Store
 from server.tools import parse_bars, parse_battery, weather_lookup, wiki_lookup
 from server.tts import clean_for_speech, parse_voices, pick_voice
+from tests.fake_gemini import KEY, create_fake_gemini
 from tests.fake_ollama import create_fake_ollama
 
 # ---------- Morceaux isolés ----------
@@ -190,6 +195,9 @@ def ollama():
 
 
 def _client(url: str, **overrides) -> TestClient:
+    # Chaque test a son propre dossier de données : rien n'est écrit dans ~/.iris.
+    overrides.setdefault("data_dir", tempfile.mkdtemp(prefix="iris-test-"))
+    overrides.setdefault("llm_provider", "ollama")
     cfg = Config(llm_url=url, mock=True, **overrides)
     return TestClient(create_app(cfg))
 
@@ -216,7 +224,7 @@ def test_health_reports_model(ollama):
     _, url = ollama
     with _client(url) as client:
         health = client.get("/api/health").json()
-        assert health["llm"] == {"ok": True, "model": "qwen3:14b"}
+        assert health["llm"] == {"ok": True, "model": "qwen3:14b", "provider": "ollama"}
         assert health["tts"]["backend"] == "mock"
     with _client(url, llm_model="absent:1b") as client:
         assert "ollama pull absent:1b" in client.get("/api/health").json()["llm"]["error"]
@@ -225,7 +233,7 @@ def test_health_reports_model(ollama):
 def test_health_when_ollama_is_down():
     with _client(f"http://127.0.0.1:{_free_port()}") as client:
         llm = client.get("/api/health").json()["llm"]
-        assert llm["ok"] is False and "Ollama ne répond pas" in llm["error"]
+        assert llm["ok"] is False and "(Ollama) ne répond pas" in llm["error"]
 
 
 def test_static_interface_is_served(ollama):
@@ -343,7 +351,7 @@ def test_ollama_down_gives_clear_error():
         ws.receive_text()
         ws.send_text(json.dumps({"type": "text", "text": "Bonjour"}))
         messages = _collect(ws)
-    assert any(isinstance(m, dict) and m["type"] == "error" and "Ollama ne répond pas" in m["message"] for m in messages)
+    assert any(isinstance(m, dict) and m["type"] == "error" and "(Ollama) ne répond pas" in m["message"] for m in messages)
 
 
 def test_retries_without_think_option_when_model_rejects_it():
@@ -384,3 +392,278 @@ def test_websocket_from_another_site_is_refused(ollama):
         with pytest.raises(Exception):
             with client.websocket_connect("/ws", headers={"origin": "https://exemple.com"}) as ws:
                 ws.receive_text()
+
+
+# ---------- Mémoire et rappels, morceaux isolés ----------
+
+
+def test_store_remembers_and_forgets(tmp_path):
+    store = Store(tmp_path / "data")
+    assert store.facts() == []
+    assert store.remember("  Son frère   s'appelle Malo. ") == "ok"
+    assert store.remember("son frere s'appelle malo.") == "known"
+    assert store.remember("Il aime le thé.") == "ok"
+    assert Store(tmp_path / "data").facts() == ["Son frère s'appelle Malo.", "Il aime le thé."]
+    assert store.forget("FRERE") == ["Son frère s'appelle Malo."]
+    assert store.forget("") == [] and store.facts() == ["Il aime le thé."]
+
+
+def test_store_keeps_the_key_private(tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    store = Store(tmp_path / "data")
+    assert store.gemini_key() == ""
+    store.set_gemini_key(KEY)
+    assert store.gemini_key() == KEY
+    assert (tmp_path / "data" / "gemini.key").stat().st_mode & 0o077 == 0
+    store.clear_gemini_key()
+    assert store.gemini_key() == ""
+
+
+def test_parse_when_and_describe():
+    now = datetime(2026, 12, 2, 21, 30)
+    assert parse_when({"in_minutes": 20}, now) == datetime(2026, 12, 2, 21, 50)
+    assert parse_when({"at": "2026-12-03T08:30"}, now) == datetime(2026, 12, 3, 8, 30)
+    assert parse_when({"at": "demain matin"}, now) is None
+    assert describe(datetime(2026, 12, 2, 22, 0), now) == "aujourd'hui à 22 h"
+    assert describe(datetime(2026, 12, 3, 8, 30), now) == "demain à 8 h 30"
+    assert describe(datetime(2026, 12, 7, 9, 5), now) == "lundi 7 décembre à 9 h 05"
+    assert describe(datetime(2026, 12, 3, 8, 0), now, "daily") == "tous les jours à 8 h"
+
+
+def test_next_occurrence_skips_weekends():
+    friday = datetime(2026, 12, 4, 8, 0)
+    assert next_occurrence(friday, "none", friday) is None
+    assert next_occurrence(friday, "daily", friday) == datetime(2026, 12, 5, 8, 0)
+    assert next_occurrence(friday, "weekdays", friday) == datetime(2026, 12, 7, 8, 0)
+    assert next_occurrence(friday, "weekly", friday + timedelta(days=20)) == datetime(2026, 12, 25, 8, 0)
+
+
+async def test_reminders_fire_once_and_repeat(tmp_path):
+    fired = []
+
+    async def deliver(item, late):
+        fired.append((item["text"], late))
+
+    reminders = Reminders(Store(tmp_path), deliver)
+    now = datetime(2026, 12, 2, 21, 30)
+    reminders.add("Sortir le linge", now + timedelta(minutes=20))
+    reminders.add("Vitamines", datetime(2026, 12, 3, 8, 0), "daily")
+    assert await reminders.tick(now) == [] and fired == []
+
+    await reminders.tick(now + timedelta(minutes=20, seconds=5))
+    assert fired == [("Sortir le linge", False)]
+    await reminders.tick(now + timedelta(minutes=21))
+    assert len(fired) == 1
+
+    # IRIS éteinte pendant deux jours : le rappel répété sonne une fois, en retard, puis reprend son rythme.
+    await reminders.tick(datetime(2026, 12, 5, 10, 0))
+    assert fired[-1] == ("Vitamines", True) and len(fired) == 2
+    assert [r["at"] for r in reminders.list()] == ["2026-12-06T08:00"]
+    assert [r["text"] for r in reminders.cancel("vitamine")] == ["Vitamines"] and reminders.list() == []
+
+
+# ---------- Gemini, morceaux isolés ----------
+
+
+def test_gemini_declarations_use_google_schema():
+    from server.tools import TOOL_SPECS
+
+    decls = {d["name"]: d for d in to_declarations(TOOL_SPECS)}
+    assert "parameters" not in decls["show_clock"]
+    chart = decls["show_chart"]["parameters"]
+    assert chart["type"] == "OBJECT" and chart["properties"]["bars"]["items"]["properties"]["value"]["type"] == "NUMBER"
+    assert decls["add_reminder"]["parameters"]["properties"]["repeat"]["enum"] == ["none", "daily", "weekdays", "weekly"]
+
+
+def test_gemini_contents_alternate_and_close_interrupted_calls():
+    system, contents = to_contents(
+        [
+            {"role": "system", "content": "Consignes."},
+            {"role": "user", "content": "Deux choses"},
+            # Tour coupé après le premier outil : le second appel n'a jamais reçu de résultat.
+            {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a", "arguments": {}}}, {"function": {"name": "b", "arguments": {"x": 1}}}]},
+            {"role": "tool", "tool_name": "a", "content": "fait"},
+            {"role": "user", "content": "Et ensuite ?"},
+        ]
+    )
+    assert system == "Consignes."
+    assert [c["role"] for c in contents] == ["user", "model", "user"]
+    calls = contents[1]["parts"]
+    assert calls[0]["thoughtSignature"] and "thoughtSignature" not in calls[1]
+    answers = contents[2]["parts"]
+    assert [p["functionResponse"]["name"] for p in answers[:2]] == ["a", "b"]
+    assert answers[1]["functionResponse"]["response"]["result"] == "Interrompu avant la fin."
+    assert answers[2] == {"text": "Et ensuite ?"}
+
+
+# ---------- Bout en bout, avec un faux Gemini ----------
+
+
+def _gemini_client(fake_app, monkeypatch, key: str | None = KEY, **overrides):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    server, url = _serve(fake_app)
+    data_dir = tempfile.mkdtemp(prefix="iris-test-")
+    if key:
+        Store(data_dir).set_gemini_key(key)
+    overrides.setdefault("llm_provider", "auto")
+    overrides.setdefault("gemini_models", ("gemini-a", "gemini-b"))
+    cfg = Config(llm_url=f"http://127.0.0.1:{_free_port()}", gemini_url=url, mock=True, data_dir=data_dir, **overrides)
+    return server, TestClient(create_app(cfg))
+
+
+def _ask(ws, text: str) -> list:
+    ws.send_text(json.dumps({"type": "text", "text": text}))
+    return _collect(ws)
+
+
+def _said(messages) -> str:
+    return " ".join(m["text"] for m in messages if isinstance(m, dict) and m["type"] == "agent")
+
+
+def test_gemini_answers_and_keeps_tool_signatures(monkeypatch):
+    fake = create_fake_gemini()
+    server, client = _gemini_client(fake, monkeypatch)
+    try:
+        with client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            assert client.get("/api/health").json()["llm"] == {"ok": True, "model": "gemini-a", "provider": "gemini"}
+            first = _ask(ws, "Bonjour")
+            assert _said(first) == "Bonjour. Ici le cerveau en ligne, tout fonctionne."
+            chart = _ask(ws, "Fais un graphique")
+            assert any(isinstance(m, dict) and m["type"] == "card" and m["kind"] == "chart" for m in chart)
+            assert "Graphique affiché." in _said(chart)
+            both = _ask(ws, "Fais deux choses")
+            assert [m["kind"] for m in both if isinstance(m, dict) and m["type"] == "card"] == ["clock", "stat"]
+            bye = _ask(ws, "Au revoir")
+            assert bye[-1] == {"type": "turn_end", "hangup": True}
+    finally:
+        server.should_exit = True
+    assert not any(isinstance(m, dict) and m["type"] == "error" for m in first + chart + both + bye)
+    sent = fake.state.requests[0]["body"]
+    assert sent["systemInstruction"]["parts"][0]["text"].startswith("Tu es IRIS")
+    assert sent["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert {d["name"] for d in sent["tools"][0]["functionDeclarations"]} >= {"show_chart", "remember", "add_reminder"}
+    # La signature et l'identifiant de l'appel d'outil repartent tels quels au tour suivant.
+    follow_up = fake.state.requests[2]["body"]["contents"]
+    assert follow_up[-2]["parts"][0]["thoughtSignature"] == "sig-123"
+    assert follow_up[-1]["parts"][0]["functionResponse"]["id"] == follow_up[-2]["parts"][0]["functionCall"]["id"]
+
+
+def test_gemini_falls_back_to_next_model_then_sticks_to_it(monkeypatch):
+    fake = create_fake_gemini(busy=("gemini-a",))
+    server, client = _gemini_client(fake, monkeypatch)
+    try:
+        with client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            assert "tout fonctionne" in _said(_ask(ws, "Bonjour"))
+            assert "tout fonctionne" in _said(_ask(ws, "Bonjour"))
+    finally:
+        server.should_exit = True
+    assert [r["model"] for r in fake.state.requests] == ["gemini-a", "gemini-b", "gemini-b"]
+
+
+def test_gemini_quota_exhausted_gives_clear_error(monkeypatch):
+    server, client = _gemini_client(create_fake_gemini(all_quota=True), monkeypatch)
+    try:
+        with client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            messages = _ask(ws, "Bonjour")
+    finally:
+        server.should_exit = True
+    assert any(isinstance(m, dict) and m["type"] == "error" and "quota gratuit" in m["message"] for m in messages)
+
+
+def test_gemini_retries_without_thinking_option(monkeypatch):
+    fake = create_fake_gemini(reject_thinking=True)
+    server, client = _gemini_client(fake, monkeypatch)
+    try:
+        with client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            assert "tout fonctionne" in _said(_ask(ws, "Bonjour"))
+            assert "tout fonctionne" in _said(_ask(ws, "Bonjour"))
+    finally:
+        server.should_exit = True
+    assert ["thinkingConfig" in r["body"]["generationConfig"] for r in fake.state.requests] == [True, False, False]
+
+
+def test_gemini_falls_back_to_local_brain_when_ready(monkeypatch):
+    ollama_server, ollama_url = _serve(create_fake_ollama())
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    gemini_server, gemini_url = _serve(create_fake_gemini(all_quota=True))
+    data_dir = tempfile.mkdtemp(prefix="iris-test-")
+    Store(data_dir).set_gemini_key(KEY)
+    cfg = Config(llm_url=ollama_url, gemini_url=gemini_url, mock=True, data_dir=data_dir, gemini_models=("gemini-a",))
+    try:
+        with TestClient(create_app(cfg)) as client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            assert "Je suis là" in _said(_ask(ws, "Bonjour"))
+    finally:
+        ollama_server.should_exit = True
+        gemini_server.should_exit = True
+
+
+def test_key_is_saved_from_settings_only_when_google_accepts_it(monkeypatch):
+    server, client = _gemini_client(create_fake_gemini(), monkeypatch, key=None)
+    json_headers = {"content-type": "application/json"}
+    try:
+        with client:
+            before = client.get("/api/health").json()["llm"]
+            assert before["ok"] is False and "Colle une clé Gemini" in before["error"]
+            assert client.post("/api/gemini-key", json={"key": "trop court"}).status_code == 400
+            wrong = client.post("/api/gemini-key", json={"key": "AIzaMauvaiseCle_0123456789abcdefg"})
+            assert wrong.status_code == 400 and "refuse" in wrong.json()["error"]
+            # Un autre site ouvert dans le navigateur ne peut pas changer la clé.
+            assert client.post("/api/gemini-key", json={"key": KEY}, headers={"origin": "https://exemple.com"}).status_code == 403
+            assert client.post("/api/gemini-key", content=json.dumps({"key": KEY}), headers={"content-type": "text/plain"}).status_code == 403
+            assert client.delete("/api/gemini-key", headers={"origin": "https://exemple.com"}).status_code == 403
+            assert client.get("/api/health").json()["llm"]["provider"] == "ollama"
+
+            assert client.post("/api/gemini-key", json={"key": KEY}, headers=json_headers).json() == {"ok": True}
+            after = client.get("/api/health").json()
+            assert after["llm"] == {"ok": True, "model": "gemini-a", "provider": "gemini"}
+            assert KEY not in json.dumps(after)
+            assert client.delete("/api/gemini-key").json() == {"ok": True}
+            assert client.get("/api/health").json()["llm"]["provider"] == "ollama"
+    finally:
+        server.should_exit = True
+
+
+def test_memory_survives_a_restart(monkeypatch):
+    fake = create_fake_gemini()
+    server, client = _gemini_client(fake, monkeypatch)
+    try:
+        with client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            cfg = client.app.state.cfg
+            assert "Je ne sais pas" in _said(_ask(ws, "Comment s'appelle mon frère ?"))
+            assert "C'est retenu." in _said(_ask(ws, "Retiens que mon frère s'appelle Malo"))
+        # Nouveau lancement, nouvelle conversation : le fait est toujours là.
+        with TestClient(create_app(cfg)) as again, again.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            assert "Ton frère s'appelle Malo." in _said(_ask(ws, "Comment s'appelle mon frère ?"))
+            assert "Effacé" in _said(_ask(ws, "Oublie ça"))
+            assert "Je ne sais pas" in _said(_ask(ws, "Comment s'appelle mon frère ?"))
+    finally:
+        server.should_exit = True
+
+
+def test_reminder_is_announced_in_the_open_window(monkeypatch):
+    server, client = _gemini_client(create_fake_gemini(), monkeypatch)
+    try:
+        with client, client.websocket_connect("/ws") as ws:
+            ws.receive_text()
+            assert "Rappel programmé" in _said(_ask(ws, "Rappelle-moi de sortir le linge"))
+            listed = _ask(ws, "Quels rappels ?")
+            assert any(isinstance(m, dict) and m["type"] == "card" and m["title"] == "Rappels" for m in listed)
+
+            reminders = client.app.state.reminders
+            assert client.portal.call(reminders.tick, datetime.now() + timedelta(minutes=5)) == []
+            fired = client.portal.call(reminders.tick, datetime.now() + timedelta(minutes=21))
+            assert [r["text"] for r in fired] == ["Sortir le linge"]
+            card = json.loads(ws.receive_text())
+            assert card == {"type": "card", "kind": "note", "title": "Rappel", "data": {"text": "Sortir le linge"}}
+            assert json.loads(ws.receive_text())["text"].startswith("Rappel")
+            assert json.loads(ws.receive_text())["type"] == "audio" and len(ws.receive_bytes()) > 1000
+            assert "Aucun rappel" in _said(_ask(ws, "Quels rappels ?"))
+    finally:
+        server.should_exit = True

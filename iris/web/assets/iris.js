@@ -84,6 +84,8 @@ const TOOL_LABEL = {
   search_wikipedia: 'recherche Wikipédia', show_weather: 'météo', show_clock: 'horloge',
   start_timer: 'minuteur', toggle_camera: 'caméra', tidy_workspace: 'rangement', clear_workspace: 'écran vidé',
   disk_space: 'espace disque', battery: 'batterie', open_app: 'ouverture d\'application', set_volume: 'volume',
+  remember: 'mémoire', forget: 'oubli', show_memory: 'mémoire',
+  add_reminder: 'rappel', list_reminders: 'rappels', cancel_reminder: 'rappel annulé',
   hang_up: 'fin de conversation',
 };
 
@@ -519,6 +521,8 @@ function onServerMessage(ev) {
     const meta = pendingAudio;
     pendingAudio = null;
     if (!meta || dropAudio) return;
+    // Annonce spontanée (rappel) alors que le son n'a jamais été activé sur cette page : la carte suffit.
+    if (!turnOpen && (!outCtx || outCtx.state !== 'running')) return;
     playQueue.push({ text: meta.text, buf: ev.data });
     playNext();
     return;
@@ -916,13 +920,70 @@ async function refreshHealth() {
   } catch {
     set('server', false, 'hors ligne : lance start.command');
     for (const key of ['llm', 'stt', 'tts']) set(key, null, '—');
+    renderKeyStatus(null);
     return;
   }
   set('server', true, 'en ligne');
-  set('llm', h.llm.ok, h.llm.ok ? h.llm.model : h.llm.error);
+  const brain = h.llm.provider === 'gemini' ? 'Gemini' : 'Local';
+  set('llm', h.llm.ok, h.llm.ok ? `${brain} · ${h.llm.model}` : h.llm.error);
+  renderKeyStatus(h);
   set('stt', h.stt.ready, h.stt.ready ? 'prête' : 'chargement du modèle…');
   const voiceOk = h.tts.backend !== 'navigateur';
   set('tts', voiceOk, voiceOk ? (h.tts.voice || 'voix par défaut du système') : 'voix du navigateur');
+}
+
+/* ----- Clé Gemini ----- */
+
+let keyMessage = null;   // résultat du dernier enregistrement, affiché à la place de l'état
+
+function renderKeyStatus(h) {
+  const status = $('gemini-status');
+  status.replaceChildren();
+  status.dataset.ok = '';
+  if (keyMessage) {
+    status.dataset.ok = String(keyMessage.ok);
+    status.textContent = keyMessage.text;
+    return;
+  }
+  if (!h || !h.gemini_key) return;
+  status.append('Une clé est enregistrée sur ce Mac. ');
+  const remove = el('button', 'settings__link', 'La retirer');
+  remove.type = 'button';
+  remove.addEventListener('click', removeGeminiKey);
+  status.append(remove);
+}
+
+async function saveGeminiKey() {
+  const input = $('gemini-key');
+  const key = input.value.trim();
+  if (!key) { input.focus(); return; }
+  $('gemini-save').disabled = true;
+  keyMessage = { ok: '', text: 'Vérification auprès de Google…' };
+  renderKeyStatus();
+  try {
+    const r = await fetch('api/gemini-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+    const out = await r.json().catch(() => ({}));
+    if (r.ok && out.ok) {
+      input.value = '';
+      keyMessage = { ok: true, text: 'Clé enregistrée. IRIS utilise maintenant Gemini.' };
+    } else {
+      keyMessage = { ok: false, text: out.error || 'La clé n\'a pas pu être enregistrée.' };
+    }
+  } catch {
+    keyMessage = { ok: false, text: 'Serveur hors ligne : lance start.command.' };
+  }
+  $('gemini-save').disabled = false;
+  await refreshHealth();
+}
+
+async function removeGeminiKey() {
+  try {
+    await fetch('api/gemini-key', { method: 'DELETE' });
+    keyMessage = { ok: true, text: 'Clé retirée de ce Mac.' };
+  } catch {
+    keyMessage = { ok: false, text: 'Serveur hors ligne : lance start.command.' };
+  }
+  await refreshHealth();
 }
 
 function runDemo() {
@@ -953,7 +1014,14 @@ $('history-close').addEventListener('click', () => { $('history').hidden = true;
 $('btn-tidy').addEventListener('click', tidyCards);
 $('btn-clear').addEventListener('click', clearCards);
 $('btn-camera').addEventListener('click', () => setCamera(!cameraCard));
+$('gemini-save').addEventListener('click', saveGeminiKey);
+$('gemini-key').addEventListener('keydown', (e) => {
+  // Entrée enregistre la clé au lieu de fermer la fenêtre de réglages.
+  if (e.key === 'Enter') { e.preventDefault(); saveGeminiKey(); }
+});
 $('btn-settings').addEventListener('click', () => {
+  keyMessage = null;
+  $('gemini-key').value = '';
   $('opt-bargein').checked = bargeIn;
   $('settings').showModal();
   refreshHealth();

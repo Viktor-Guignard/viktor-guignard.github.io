@@ -5,18 +5,24 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+import sys
 import threading
 from contextlib import asynccontextmanager, suppress
 from urllib.parse import urlparse
 
 import httpx
 import numpy as np
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .brain import Brain
 from .config import ROOT, Config, load_config
-from .llm import LLMError, OllamaLLM, SentenceSplitter
+from .llm import LLMError, SentenceSplitter
 from .prompt import build_system_prompt
+from .reminders import Reminders
+from .store import Store
 from .stt import SAMPLE_RATE, make_stt
 from .tools import TOOL_SPECS, ToolContext, run_tool
 from .tts import clean_for_speech, make_tts
@@ -38,6 +44,24 @@ def origin_allowed(origin: str | None) -> bool:
     return (urlparse(origin).hostname or "") in _LOCAL_HOSTS
 
 
+_KEY_FORMAT = re.compile(r"^[A-Za-z0-9_\-.]{20,200}$")
+
+
+async def notify_mac(title: str, message: str, speak: bool) -> None:
+    """Notification macOS, et lecture à voix haute si aucune fenêtre d'IRIS n'est ouverte."""
+    if sys.platform != "darwin":
+        return
+    # Le texte passe en argument, jamais dans le script : il ne peut pas être exécuté.
+    script = ["-e", "on run argv", "-e", "display notification (item 1 of argv) with title (item 2 of argv) sound name \"Glass\"", "-e", "end run"]
+    with suppress(Exception):
+        proc = await asyncio.create_subprocess_exec("osascript", *script, message, title, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await asyncio.wait_for(proc.wait(), 5)
+    if speak:
+        with suppress(Exception):
+            proc = await asyncio.create_subprocess_exec("say", "-f", "-", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.wait_for(proc.communicate(message.encode("utf-8")), 30)
+
+
 def trim_history(history: list[dict]) -> list[dict]:
     """Garde les derniers échanges, en commençant toujours par un message de l'utilisateur."""
     recent = history[-HISTORY_LIMIT:]
@@ -54,7 +78,18 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         app.state.cfg = cfg
         app.state.http = httpx.AsyncClient()
-        app.state.llm = OllamaLLM(cfg, app.state.http)
+        app.state.store = Store(cfg.data_dir)
+        app.state.llm = Brain(cfg, app.state.http, app.state.store)
+        app.state.sessions = set()
+
+        async def deliver(item: dict, late: bool) -> None:
+            spoken = f"Rappel{' en retard' if late else ''} : {item['text']}"
+            sessions = list(app.state.sessions)
+            await asyncio.gather(*(s.announce("Rappel", item["text"], spoken) for s in sessions), return_exceptions=True)
+            await notify_mac(cfg.name, spoken, speak=not sessions)
+
+        app.state.reminders = Reminders(app.state.store, deliver)
+        ticker = asyncio.create_task(app.state.reminders.run())
         app.state.stt = make_stt(cfg)
         app.state.tts = make_tts(cfg)
 
@@ -67,6 +102,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
 
         threading.Thread(target=warm, daemon=True).start()
         yield
+        ticker.cancel()
+        with suppress(asyncio.CancelledError):
+            await ticker
         await app.state.http.aclose()
 
     app = FastAPI(title="IRIS", lifespan=lifespan, docs_url=None, redoc_url=None)
@@ -77,9 +115,34 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return {
             "name": cfg.name,
             "llm": await s.llm.health(),
+            "gemini_key": bool(s.store.gemini_key()),
             "stt": {"backend": s.stt.backend, "ready": bool(getattr(s.stt, "ready", False))},
             "tts": {"backend": s.tts.backend, "voice": getattr(s.tts, "voice", None)},
         }
+
+    @app.post("/api/gemini-key")
+    async def set_gemini_key(request: Request):
+        """Enregistre la clé Gemini collée dans Réglages, après l'avoir fait vérifier par Google."""
+        if not origin_allowed(request.headers.get("origin")) or "application/json" not in request.headers.get("content-type", ""):
+            return JSONResponse({"ok": False, "error": "Demande refusée."}, status_code=403)
+        try:
+            key = str((await request.json()).get("key") or "").strip()
+        except Exception:
+            key = ""
+        if not _KEY_FORMAT.match(key):
+            return JSONResponse({"ok": False, "error": "Cette clé n'a pas la bonne forme. Copie-la en entier depuis Google AI Studio."}, status_code=400)
+        error = await app.state.llm.gemini.check_key(key)
+        if error:
+            return JSONResponse({"ok": False, "error": error}, status_code=400)
+        app.state.store.set_gemini_key(key)
+        return {"ok": True}
+
+    @app.delete("/api/gemini-key")
+    async def delete_gemini_key(request: Request):
+        if not origin_allowed(request.headers.get("origin")):
+            return JSONResponse({"ok": False, "error": "Demande refusée."}, status_code=403)
+        app.state.store.clear_gemini_key()
+        return {"ok": True}
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
@@ -88,11 +151,13 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             return
         await ws.accept()
         session = Session(ws, app)
+        app.state.sessions.add(session)
         try:
             await session.loop()
         except WebSocketDisconnect:
             pass
         finally:
+            app.state.sessions.discard(session)
             await session.cancel_turn()
 
     app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
@@ -105,13 +170,16 @@ class Session:
     def __init__(self, ws: WebSocket, app: FastAPI):
         self.ws = ws
         self.cfg: Config = app.state.cfg
-        self.llm: OllamaLLM = app.state.llm
+        self.llm: Brain = app.state.llm
+        self.store: Store = app.state.store
         self.stt = app.state.stt
         self.tts = app.state.tts
         self.history: list[dict] = []
         self.turn: asyncio.Task | None = None
         self._send_lock = asyncio.Lock()
-        self.tools = ToolContext(http=app.state.http, language=self.cfg.language, card=self._card, ui=self._ui)
+        self.tools = ToolContext(
+            http=app.state.http, language=self.cfg.language, card=self._card, ui=self._ui, store=self.store, reminders=app.state.reminders
+        )
 
     # ----- envoi vers le navigateur -----
 
@@ -130,6 +198,21 @@ class Session:
 
     async def _ui(self, action: str, **params) -> None:
         await self.send(type="ui", action=action, **params)
+
+    async def announce(self, title: str, body: str, spoken: str) -> None:
+        """Annonce venue du serveur (rappel) : une carte et une phrase dite, hors de tout tour de parole."""
+        for _ in range(600):
+            if not (self.turn and not self.turn.done()):
+                break
+            await asyncio.sleep(0.1)
+        await self._card("note", title, {"text": body})
+        await self.send(type="agent", text=spoken)
+        try:
+            wav = await self.tts.synth(clean_for_speech(spoken))
+        except Exception:
+            await self.send(type="say", text=spoken)
+            return
+        await self.send_audio(spoken, wav)
 
     # ----- réception -----
 
@@ -220,22 +303,27 @@ class Session:
         hangup = False
         try:
             for _ in range(MAX_TOOL_ROUNDS):
-                messages = [{"role": "system", "content": build_system_prompt(self.cfg)}, *trim_history(self.history)]
+                system = build_system_prompt(self.cfg, facts=self.store.facts())
+                messages = [{"role": "system", "content": system}, *trim_history(self.history)]
                 parts: list[str] = []
                 calls: list[tuple[str, dict]] = []
+                extra: dict = {}
                 splitter = SentenceSplitter()
                 async for kind, payload in self.llm.stream(messages, TOOL_SPECS):
                     if kind == "text":
                         parts.append(payload)
                         for sentence in splitter.feed(payload):
                             sentences.put_nowait(sentence)
-                    else:
+                    elif kind == "tool":
                         calls.append(payload)
+                    elif kind == "meta":
+                        # Notes propres au cerveau utilisé, à lui renvoyer telles quelles au tour suivant.
+                        extra = payload
                 for sentence in splitter.flush():
                     sentences.put_nowait(sentence)
 
                 full = "".join(parts).strip()
-                reply: dict = {"role": "assistant", "content": full}
+                reply: dict = {"role": "assistant", "content": full, **extra}
                 if calls:
                     reply["tool_calls"] = [{"function": {"name": n, "arguments": a}} for n, a in calls]
                 self.history.append(reply)

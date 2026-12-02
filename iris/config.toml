@@ -8,7 +8,14 @@ user_name = ""
 language = "fr"
 
 [llm]
-# Le cerveau, servi par Ollama. Pour en changer : `ollama pull <modèle>` puis remplace le nom ici.
+# Quel cerveau utiliser :
+#   "auto"   Gemini si une clé est enregistrée dans Réglages, sinon le cerveau local
+#   "gemini" toujours Gemini (en ligne, clé gratuite de Google AI Studio)
+#   "ollama" toujours le cerveau local (rien ne sort du Mac)
+provider = "auto"
+# Modèles Gemini essayés dans l'ordre : si le premier est saturé, IRIS passe au suivant.
+gemini_models = ["gemini-3.5-flash", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+# Le cerveau local, servi par Ollama. Pour en changer : `ollama pull <modèle>` puis remplace le nom ici.
 url = "http://127.0.0.1:11434"
 model = "qwen3:14b"
 
@@ -25,3 +32,5 @@ rate = 185
 [server]
 host = "127.0.0.1"
 port = 8765
+# Dossier où IRIS garde la clé Gemini, sa mémoire et les rappels.
+data_dir = "~/.iris"

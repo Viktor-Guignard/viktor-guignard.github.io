@@ -2,13 +2,13 @@
 # Lance IRIS. Double-clique sur ce fichier dans le Finder, ou ./start.command dans le Terminal.
 cd "$(dirname "$0")" || exit 1
 
-if ! command -v uv >/dev/null 2>&1 || ! command -v ollama >/dev/null 2>&1; then
+if ! command -v uv >/dev/null 2>&1; then
   echo "IRIS n'est pas encore installée. Lance d'abord : ./install.sh"
   exit 1
 fi
 
-# Démarre Ollama s'il ne tourne pas déjà.
-if ! curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+# Si le cerveau local est installé, démarre Ollama s'il ne tourne pas déjà.
+if command -v ollama >/dev/null 2>&1 && ! curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
   if [[ -d "/Applications/Ollama.app" ]]; then open -a Ollama; else brew services start ollama >/dev/null 2>&1 || (ollama serve >/dev/null 2>&1 &); fi
   for _ in $(seq 1 20); do
     curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break

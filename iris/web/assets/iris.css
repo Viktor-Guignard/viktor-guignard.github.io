@@ -313,6 +313,24 @@ dialog#settings::backdrop { background: rgba(3, 5, 7, 0.7); }
 .check small { display: block; margin-top: 2px; color: var(--dim); font-size: 12.5px; }
 
 .settings__help { margin: 0 16px 16px; color: var(--dim); font-size: 12.5px; }
+.settings__help--top { margin-bottom: 10px; }
+.settings__help:empty { display: none; }
+.settings__help[data-ok="true"] { color: #5fd38d; }
+.settings__help[data-ok="false"] { color: var(--alert); }
+.settings__link {
+  padding: 0; background: none; border: 0; color: var(--text); font: inherit; text-decoration: underline; cursor: pointer;
+}
+.keyrow { display: flex; gap: 6px; margin: 0 16px 10px; }
+.keyrow input {
+  flex: 1; min-width: 0; height: 36px; padding: 0 10px; background: rgba(255, 255, 255, 0.04); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: 2px; font: 13px var(--mono);
+}
+.keyrow input::placeholder { color: var(--dim); font-family: inherit; }
+.keyrow button {
+  height: 36px; padding: 0 14px; background: transparent; color: var(--text); border: 1px solid var(--line-strong); border-radius: 2px;
+  font: 10.5px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;
+}
+.keyrow button:disabled { opacity: 0.45; cursor: default; }
 .settings__row { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 16px 12px; }
 .settings__row button {
   height: 36px; padding: 0 14px; background: transparent; border: 1px solid var(--line-strong); border-radius: 2px;

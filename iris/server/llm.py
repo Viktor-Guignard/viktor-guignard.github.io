@@ -1,4 +1,4 @@
-"""Cerveau : dialogue avec le modèle local servi par Ollama, en flux, avec appels d'outils."""
+"""Cerveau local : dialogue avec le modèle servi par Ollama, en flux, avec appels d'outils."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ class OllamaLLM:
             r = await self.http.get(f"{self.url}/api/tags", timeout=3)
             r.raise_for_status()
         except Exception:
-            return {"ok": False, "model": self.model, "error": "Ollama ne répond pas. Lance start.command."}
+            return {"ok": False, "model": self.model, "error": "Le cerveau local (Ollama) ne répond pas. Lance start.command."}
         names = [m.get("name", "") for m in r.json().get("models", [])]
         wanted = self.model if ":" in self.model else f"{self.model}:latest"
         if wanted not in names and self.model not in names:
@@ -127,7 +127,8 @@ class OllamaLLM:
     async def _stream_once(self, messages, tools):
         payload = {
             "model": self.model,
-            "messages": messages,
+            # Les champs qui commencent par « _ » sont des notes internes à IRIS.
+            "messages": [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages],
             "tools": tools,
             "stream": True,
             "keep_alive": "30m",
@@ -168,7 +169,7 @@ class OllamaLLM:
                     if obj.get("done"):
                         break
         except httpx.ConnectError as e:
-            raise LLMError("Ollama ne répond pas. Lance start.command.") from e
+            raise LLMError("Le cerveau local (Ollama) ne répond pas. Lance start.command.") from e
         except httpx.TimeoutException as e:
             raise LLMError("Le modèle met trop de temps à répondre.") from e
         rest = think.flush()

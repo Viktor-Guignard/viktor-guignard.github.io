@@ -9,10 +9,13 @@ import shutil
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
+
+from .reminders import REPEATS, Reminders, describe, next_occurrence, parse_when
+from .store import Store
 
 log = logging.getLogger("iris.tools")
 
@@ -27,6 +30,9 @@ class ToolContext:
     card: Callable[[str, str, dict], Awaitable[None]]
     # Envoie une commande d'interface : (action, paramètres).
     ui: Callable[..., Awaitable[None]]
+    # Mémoire et rappels, gardés sur le disque du Mac.
+    store: Store | None = None
+    reminders: Reminders | None = None
 
 
 def _fn(name: str, description: str, properties: dict | None = None, required: list[str] | None = None) -> dict:
@@ -127,6 +133,37 @@ TOOL_SPECS: list[dict] = [
         "Règle le volume sonore du Mac.",
         {"percent": {"type": "integer", "description": "Volume de 0 à 100."}},
         ["percent"],
+    ),
+    _fn(
+        "remember",
+        "Retient durablement une information sur l'utilisateur (prénom, goût, habitude, proche, projet), pour les conversations futures.",
+        {"fact": {**_S, "description": "Une phrase courte et autonome, par exemple : Son frère s'appelle Malo."}},
+        ["fact"],
+    ),
+    _fn(
+        "forget",
+        "Efface de ta mémoire les informations qui contiennent un mot ou une expression.",
+        {"about": {**_S, "description": "Le mot ou l'expression à retrouver dans les informations à effacer."}},
+        ["about"],
+    ),
+    _fn("show_memory", "Affiche une carte avec tout ce que tu as retenu sur l'utilisateur."),
+    _fn(
+        "add_reminder",
+        "Programme un rappel : à l'heure dite, tu l'annonces à voix haute et une notification apparaît. Donne soit at, soit in_minutes.",
+        {
+            "text": {**_S, "description": "Ce qu'il faut rappeler, en quelques mots."},
+            "at": {**_S, "description": "Date et heure locales au format AAAA-MM-JJTHH:MM, calculées à partir de la date du jour."},
+            "in_minutes": {"type": "integer", "description": "Délai en minutes à partir de maintenant, pour « dans vingt minutes »."},
+            "repeat": {**_S, "enum": list(REPEATS), "description": "none (une fois), daily (tous les jours), weekdays (du lundi au vendredi), weekly (toutes les semaines)."},
+        },
+        ["text"],
+    ),
+    _fn("list_reminders", "Affiche une carte avec les rappels programmés et les renvoie."),
+    _fn(
+        "cancel_reminder",
+        "Annule les rappels dont le texte contient un mot ou une expression. « tout » les annule tous.",
+        {"about": {**_S, "description": "Le mot ou l'expression à retrouver dans le rappel, ou « tout »."}},
+        ["about"],
     ),
     _fn("hang_up", "Termine la conversation. À appeler après avoir dit au revoir."),
 ]
@@ -403,6 +440,58 @@ async def _dispatch(name: str, a: dict, ctx: ToolContext) -> str:
             return err
         code, _ = await _run("osascript", "-e", f"set volume output volume {percent}")
         return f"Volume réglé à {percent} %." if code == 0 else "Erreur : impossible de régler le volume."
+
+    if name in ("remember", "forget", "show_memory"):
+        if ctx.store is None:
+            return "Erreur : la mémoire n'est pas disponible."
+        if name == "remember":
+            fact = text("fact")
+            if not fact:
+                return "Erreur : il manque l'information à retenir."
+            status = ctx.store.remember(fact)
+            return {"ok": "C'est retenu.", "known": "Tu le savais déjà.", "full": "Erreur : la mémoire est pleine, il faut d'abord effacer des informations."}[status]
+        if name == "forget":
+            gone = ctx.store.forget(text("about"))
+            return ("Effacé : " + " ; ".join(gone)) if gone else "Rien à effacer : aucune information ne contient ce texte."
+        facts = ctx.store.facts()
+        if not facts:
+            return "Ta mémoire est vide."
+        await ctx.card("note", "Mémoire", {"text": "\n".join(facts)})
+        return "Mémoire affichée : " + " ; ".join(facts)
+
+    if name in ("add_reminder", "list_reminders", "cancel_reminder"):
+        if ctx.reminders is None:
+            return "Erreur : les rappels ne sont pas disponibles."
+        now = datetime.now()
+        if name == "add_reminder":
+            what = text("text")
+            if not what:
+                return "Erreur : il manque le texte du rappel."
+            repeat = text("repeat").lower() or "none"
+            if repeat not in REPEATS:
+                repeat = "none"
+            at = parse_when(a, now)
+            if at is None:
+                return "Erreur : date illisible. Donne at au format AAAA-MM-JJTHH:MM, ou in_minutes."
+            if at <= now:
+                if repeat == "none":
+                    return f"Erreur : cette date est déjà passée. Il est {now.isoformat(timespec='minutes')}."
+                # Rappel répété dont la première heure est passée : il commence à la prochaine échéance.
+                at = next_occurrence(at, repeat, now) or at
+            if at - now > timedelta(days=366):
+                return "Erreur : un rappel ne peut pas être programmé à plus d'un an."
+            if ctx.reminders.add(what, at, repeat) is None:
+                return "Erreur : trop de rappels programmés, il faut d'abord en annuler."
+            return f"Rappel programmé {describe(at, now, repeat)} : {what}."
+        if name == "cancel_reminder":
+            gone = ctx.reminders.cancel(text("about"))
+            return ("Rappel annulé : " + " ; ".join(r["text"] for r in gone)) if gone else "Aucun rappel ne correspond."
+        items = ctx.reminders.list()
+        if not items:
+            return "Aucun rappel programmé."
+        lines = [f"{describe(datetime.fromisoformat(r['at']), now, r.get('repeat', 'none'))} : {r['text']}" for r in items]
+        await ctx.card("note", "Rappels", {"text": "\n".join(lines)})
+        return "Rappels affichés : " + " ; ".join(lines)
 
     if name == "hang_up":
         return "Conversation terminée."

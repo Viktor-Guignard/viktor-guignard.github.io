@@ -57,6 +57,15 @@
       <li data-key="tts"><span class="health__dot"></span><span class="health__label">Voix</span><span class="health__value">—</span></li>
     </ul>
 
+    <h3>Cerveau</h3>
+    <p class="settings__help settings__help--top">Avec une clé Gemini gratuite, créée sur Google AI Studio, IRIS réfléchit avec le cerveau de Google : le texte de la conversation lui est envoyé, pas le son du micro. Sans clé, elle utilise le cerveau local s'il est installé.</p>
+    <div class="keyrow">
+      <label class="sr" for="gemini-key">Clé Gemini</label>
+      <input id="gemini-key" type="password" placeholder="Colle ta clé Gemini ici" autocomplete="off" spellcheck="false" maxlength="200">
+      <button type="button" id="gemini-save">Enregistrer</button>
+    </div>
+    <p id="gemini-status" class="settings__help" role="status"></p>
+
     <h3>Conversation</h3>
     <label class="check">
       <input type="checkbox" id="opt-bargein">
