@@ -164,7 +164,7 @@ button { cursor: pointer; }
 .weather__meta { margin: 6px 0 10px; color: var(--dim); font-size: 13px; }
 .weather__days { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .weather__days li {
-  display: grid; grid-template-columns: 4.2em 1fr auto; gap: 8px;
+  display: grid; grid-template-columns: 7.6em 1fr auto; gap: 8px;
   padding: 6px 0; border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
@@ -172,7 +172,8 @@ button { cursor: pointer; }
 .weather__days li span:last-child { font-family: var(--mono); }
 
 .clock__time { font: 700 46px/1 var(--mono); color: #fff; font-variant-numeric: tabular-nums; }
-.clock__date { margin: 8px 0 0; color: var(--dim); text-transform: capitalize; }
+.clock__date { margin: 8px 0 0; color: var(--dim); }
+.clock__date::first-letter { text-transform: uppercase; }
 
 .timer__time { font: 700 46px/1 var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
 .timer__track { height: 4px; margin: 12px 0; background: var(--line); }
@@ -239,7 +240,7 @@ body.has-cards #hint, body.is-live #hint { opacity: 0; pointer-events: none; }
 .status__dot[data-state="error"] { background: var(--alert); }
 @keyframes blink { 50% { opacity: 0.2; } }
 
-#say { display: flex; gap: 6px; flex: 1; max-width: 520px; margin-right: 150px; }
+#say { display: flex; gap: 6px; flex: 1; min-width: 0; max-width: 520px; margin-right: 150px; }
 body:not(.has-cards) #say { margin-right: 0; }
 #say input {
   flex: 1; min-width: 0; height: 34px; padding: 0 12px;
@@ -297,23 +298,34 @@ dialog#settings {
 }
 dialog#settings::backdrop { background: rgba(3, 5, 7, 0.7); }
 .settings { margin: 0; }
-.settings > label { display: block; margin: 16px 16px 6px; font: 10.5px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
-.settings > input {
-  display: block; width: calc(100% - 32px); height: 38px; margin: 0 16px; padding: 0 12px;
-  background: #07090c; border: 1px solid var(--line); border-radius: 2px; font-family: var(--mono); font-size: 13px;
-}
-.settings__help { margin: 8px 16px 0; color: var(--dim); font-size: 13px; }
-.settings__row { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
+.settings h3 { margin: 16px 16px 8px; font: 600 10.5px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+
+.health { margin: 0 16px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.health li { display: grid; grid-template-columns: 10px 5.5em 1fr; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.health__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); align-self: center; }
+.health li[data-ok="true"] .health__dot { background: #5fd38d; }
+.health li[data-ok="false"] .health__dot { background: var(--alert); }
+.health__label { font: 10.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.health__value { overflow-wrap: anywhere; }
+
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 0 16px; cursor: pointer; }
+.check input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+.check small { display: block; margin-top: 2px; color: var(--dim); font-size: 12.5px; }
+
+.settings__help { margin: 0 16px 16px; color: var(--dim); font-size: 12.5px; }
+.settings__row { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 16px 12px; }
 .settings__row button {
   height: 36px; padding: 0 14px; background: transparent; border: 1px solid var(--line-strong); border-radius: 2px;
   font: 10.5px var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
 }
-.settings__row button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
 
 /* ---------- Petits écrans : cartes en colonne ---------- */
 
 @media (max-width: 719px) {
-  .bar__sub { display: none; }
+  .bar__sub, #brand-name { display: none; }
+  .bar { gap: 8px; }
+  .bar__tools { gap: 4px; }
+  .bar__tools button { padding: 6px 6px; font-size: 9.5px; letter-spacing: 0.08em; }
   #cards { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 170px; min-height: 0; }
   .card { position: relative; width: 100%; left: auto !important; top: auto !important; }
   .card__head { cursor: default; touch-action: auto; }

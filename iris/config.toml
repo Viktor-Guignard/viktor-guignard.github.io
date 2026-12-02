@@ -1,0 +1,27 @@
+# Réglages d'IRIS. Relance start.command après une modification.
+
+[assistant]
+name = "IRIS"
+# Comment l'assistante t'appelle. Laisse vide pour qu'elle n'utilise pas de prénom.
+user_name = ""
+# Langue de l'écoute : "fr", "en"… ou "auto" pour la détection automatique (un peu plus lent).
+language = "fr"
+
+[llm]
+# Le cerveau, servi par Ollama. Pour en changer : `ollama pull <modèle>` puis remplace le nom ici.
+url = "http://127.0.0.1:11434"
+model = "qwen3:14b"
+
+[stt]
+# Le modèle d'écoute (Whisper). Téléchargé automatiquement au premier lancement (environ 1,6 Go).
+model = "mlx-community/whisper-large-v3-turbo"
+
+[tts]
+# Nom d'une voix macOS (liste : `say -v '?'`). Vide = meilleure voix française installée.
+voice = ""
+# Débit en mots par minute.
+rate = 185
+
+[server]
+host = "127.0.0.1"
+port = 8765

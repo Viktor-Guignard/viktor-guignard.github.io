@@ -11,7 +11,7 @@
 <body>
 
 <header class="bar">
-  <div class="bar__brand"><span class="bar__dot" aria-hidden="true"></span>IRIS <span class="bar__sub">// espace de travail</span></div>
+  <div class="bar__brand"><span class="bar__dot" aria-hidden="true"></span><span id="brand-name">IRIS</span> <span class="bar__sub">// espace de travail</span></div>
   <nav class="bar__tools" aria-label="Outils">
     <button type="button" id="btn-history">Historique</button>
     <button type="button" id="btn-tidy">Ranger</button>
@@ -25,7 +25,7 @@
   <div id="cards" aria-live="polite"></div>
 </main>
 
-<button type="button" id="orb" aria-label="Démarrer la conversation avec Iris">
+<button type="button" id="orb" aria-label="Démarrer la conversation">
   <canvas id="orb-canvas" width="640" height="640" aria-hidden="true"></canvas>
 </button>
 <p id="hint">Touche l'orbe pour parler</p>
@@ -34,8 +34,8 @@
   <div class="status__state"><span id="state-dot" class="status__dot" aria-hidden="true"></span><span id="state-text">En veille</span></div>
   <form id="say" autocomplete="off">
     <label class="sr" for="say-input">Message écrit</label>
-    <input id="say-input" type="text" placeholder="Écrire à Iris…" disabled>
-    <button type="submit" id="say-send" disabled>Envoyer</button>
+    <input id="say-input" type="text" placeholder="Écrire un message…" maxlength="2000">
+    <button type="submit" id="say-send">Envoyer</button>
   </form>
 </footer>
 
@@ -48,13 +48,26 @@
 <dialog id="settings">
   <form method="dialog" class="settings">
     <div class="panel__head"><h2>Réglages</h2><button type="submit" value="cancel" aria-label="Fermer les réglages">×</button></div>
-    <label for="agent-input">Identifiant de l'agent ElevenLabs</label>
-    <input id="agent-input" type="text" inputmode="latin" spellcheck="false" placeholder="agent_…">
-    <p class="settings__help">Enregistré uniquement dans ce navigateur. Sans identifiant, Iris ne peut pas parler.</p>
+
+    <h3>État</h3>
+    <ul id="health" class="health">
+      <li data-key="server"><span class="health__dot"></span><span class="health__label">Serveur</span><span class="health__value">vérification…</span></li>
+      <li data-key="llm"><span class="health__dot"></span><span class="health__label">Cerveau</span><span class="health__value">—</span></li>
+      <li data-key="stt"><span class="health__dot"></span><span class="health__label">Écoute</span><span class="health__value">—</span></li>
+      <li data-key="tts"><span class="health__dot"></span><span class="health__label">Voix</span><span class="health__value">—</span></li>
+    </ul>
+
+    <h3>Conversation</h3>
+    <label class="check">
+      <input type="checkbox" id="opt-bargein">
+      <span>Couper la parole à la voix<small>À activer avec un casque. Sur haut-parleurs, l'assistante risque de s'entendre et de s'interrompre toute seule.</small></span>
+    </label>
+
     <div class="settings__row">
-      <button type="button" id="settings-save" class="primary">Enregistrer</button>
-      <button type="button" id="settings-demo">Voir une démo des cartes</button>
+      <button type="button" id="settings-reset">Oublier la conversation</button>
+      <button type="button" id="settings-demo">Démo des cartes</button>
     </div>
+    <p class="settings__help">Raccourcis : Espace pour parler ou couper la parole, Échap pour arrêter.</p>
   </form>
 </dialog>
 
