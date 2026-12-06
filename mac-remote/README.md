@@ -66,6 +66,10 @@ Les mêmes gestes marchent directement sur l'image du Mac, là où se pose le do
 iPhone tenu à l'horizontale : l'écran du Mac s'affiche seul, en grand ; le clavier et le
 trackpad reviennent à la verticale.
 
+Les boutons « Clavier » et « Trackpad » affichent ou masquent chacun leur partie (bouton allumé :
+affiché). Le choix est mémorisé sur le téléphone. Sans l'un ni l'autre, l'écran du Mac prend
+toute la hauteur et se pilote par les gestes sur l'image.
+
 | Clavier | Effet |
 |---|---|
 | ⌘, ctrl, opt, ⇧ | S'appliquent à la touche suivante (⌘ puis c = copier) |

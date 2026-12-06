@@ -59,12 +59,18 @@
     background: rgba(255,255,255,.07); color: var(--ink-dim); font: inherit; font-size: 11px;
     letter-spacing: .02em;
   }
+  #bar button.on { background: rgba(255,255,255,.18); color: var(--ink); }
   /* Coque aluminium « noir sidéral », puits de clavier noir, touches noires mates. */
   #deck {
     flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px;
     padding: 4px 8px 8px; background: linear-gradient(var(--deck), var(--deck-lo));
   }
   #deck.nokb #kb { display: none; }
+  /* Sans trackpad, le clavier seul reste en bas et l'écran prend le reste ; sans l'un ni
+     l'autre, l'écran prend toute la hauteur (les gestes sur l'image restent actifs). */
+  #deck.nopad #pad { display: none; }
+  #deck.nopad { flex: 0 0 auto; }
+  #deck.nokb.nopad { display: none; }
 
   #kb {
     flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--gap);
@@ -129,6 +135,7 @@
     <button id="btn-pass" aria-label="Mot de passe ou code Google Authenticator">Sécurité</button>
     <button id="btn-layout" aria-label="Disposition du clavier">AZERTY</button>
     <button id="btn-kb" aria-label="Afficher ou masquer le clavier">Clavier</button>
+    <button id="btn-pad" aria-label="Afficher ou masquer le trackpad">Trackpad</button>
   </div>
   <div id="deck">
     <div id="kb"></div>
@@ -492,10 +499,24 @@ const btnDisplay = $('btn-display');
 for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
   btnDisplay.addEventListener(ev, e => e.stopPropagation());
 btnDisplay.addEventListener('pointerup', () => send({ t: 'display' }));
-$('btn-kb').addEventListener('click', () => {
-  $('deck').classList.toggle('nokb');
+/* Clavier et trackpad s'affichent ou se masquent chacun ; le choix est mémorisé sur le
+   téléphone. Bouton allumé = élément affiché. */
+const deck = $('deck');
+function showPart(part, on) {            // part : 'kb' ou 'pad'
+  deck.classList.toggle('no' + part, !on);
+  const btn = $('btn-' + part);
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', on);
+  try { localStorage.setItem(part, on ? '1' : '0'); } catch (e) {}
   requestAnimationFrame(() => placeCursor());
-});
+}
+for (const part of ['kb', 'pad']) {
+  let on = true;
+  try { on = localStorage.getItem(part) !== '0'; } catch (e) {}
+  showPart(part, on);
+  $('btn-' + part).addEventListener('click',
+    () => showPart(part, deck.classList.contains('no' + part)));
+}
 
 /* Safari : bloque le zoom par pincement et le double-tap. */
 for (const ev of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu'])
