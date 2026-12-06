@@ -89,8 +89,24 @@ du bord d'un écran le fait passer sur l'écran voisin, et l'image suit.
 --set-password     choisit le mot de passe de la page de connexion, puis quitte
 --clear-password   supprime le mot de passe (retour au lien à jeton), puis quitte
 --clear-totp       supprime le code Google Authenticator, puis quitte
+--virtual-display  auto (défaut) : écran virtuel si aucun écran n'est branché ;
+                   always : toujours, en plus des autres ; off : jamais
+--virtual-size     taille de l'écran virtuel en points, rendu Retina (défaut 1280x590,
+                   le format d'un iPhone à l'horizontale)
 --dry-run          mire + entrées journalisées, pour tester sans Mac
 ```
+
+## Sans écran branché (Mac mini)
+
+Sans écran, macOS ne dessine rien et il n'y aurait rien à capturer. Le serveur crée alors un
+écran virtuel (même technique que BetterDisplay ou DeskPad), au format d'un iPhone à
+l'horizontale : pas de bandes noires. Il vérifie toutes les 2 s : l'écran virtuel disparaît
+quand un vrai écran est rebranché, et revient quand on le débranche. Il disparaît aussi à
+l'arrêt du serveur. `--virtual-display always` le garde en plus des autres écrans (pastille
+« Écran 1/2 »).
+
+Cette API de macOS n'est pas documentée : une mise à jour de macOS peut la casser. Le journal
+le dit alors (« écran virtuel impossible ») ; une prise HDMI factice fait le même travail.
 
 ## Connexion et adresse fixe
 
@@ -127,8 +143,8 @@ ferme en plus l'accès par le réseau local.
 ## Limites
 
 - Pas de son.
-- L'image garde le format de l'écran du Mac (bandes noires) ; BetterDisplay permet de
-  créer un écran virtuel au format du téléphone.
+- L'image garde le format de l'écran du Mac (bandes noires) ; `--virtual-display always`
+  ajoute un écran au format du téléphone.
 - Un écran affiché à la fois (celui du curseur), un seul téléphone à la fois.
 - Capture par ScreenCaptureKit (macOS 12.3+), repli sur mss (moins de 10 images/s en Retina).
 - Encodage logiciel : 30 images/s en 1920×1200 sur un MacBook Pro Intel, au prix de deux

@@ -552,9 +552,16 @@ class _SCKCapture:
             raise OSError(err)
         displays = {d.displayID(): d for d in content.displays()}
         display = displays.get(display_id) or displays[Q.CGMainDisplayID()]
+        flt = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
         mode = Q.CGDisplayCopyDisplayMode(display.displayID())
-        px_w = Q.CGDisplayModeGetPixelWidth(mode) if mode else display.width()
-        px_h = Q.CGDisplayModeGetPixelHeight(mode) if mode else display.height()
+        if mode:
+            px_w, px_h = Q.CGDisplayModeGetPixelWidth(mode), Q.CGDisplayModeGetPixelHeight(mode)
+        else:  # écran virtuel : pas de mode lisible, l'échelle Retina vient de ScreenCaptureKit
+            try:
+                scale = SCK.SCShareableContent.infoForFilter_(flt).pointPixelScale()
+            except Exception:  # noqa: BLE001 — avant macOS 14
+                scale = 1
+            px_w, px_h = int(display.width() * scale), int(display.height() * scale)
         self.width, self.height = _even_size(px_w, px_h, max_width)
 
         cfg = SCK.SCStreamConfiguration.alloc().init()
@@ -564,7 +571,6 @@ class _SCKCapture:
         cfg.setPixelFormat_(int.from_bytes(b"BGRA", "big"))
         cfg.setShowsCursor_(False)  # la page dessine son propre curseur
         cfg.setQueueDepth_(3)
-        flt = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
         self._output = rt["Output"].alloc().init()  # reçoit les images et l'arrêt
         self._output.owner = self
         stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(
@@ -620,6 +626,117 @@ class _SCKCapture:
                 self._wait(stream.stopCaptureWithCompletionHandler_)
             except Exception:  # noqa: BLE001
                 pass
+
+
+class VirtualDisplay:
+    """Écran virtuel, par l'API privée CGVirtualDisplay de CoreGraphics (celle de BetterDisplay
+    ou DeskPad). Il existe tant que l'objet vit dans ce processus : l'arrêt du serveur le retire.
+
+    `width` × `height` en points, rendus en Retina (pixels ×2).
+    """
+
+    _queue = None
+
+    def __init__(self, width, height):
+        import objc
+
+        C = objc.lookUpClass  # objc.nosuchclass_error si macOS ne la fournit pas
+        if VirtualDisplay._queue is None:  # file GCD exigée par l'API, créée une fois
+            libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+            libc.dispatch_queue_create.restype = ctypes.c_void_p
+            libc.dispatch_queue_create.argtypes = [ctypes.c_char_p, ctypes.c_void_p]
+            VirtualDisplay._queue = objc.objc_object(
+                c_void_p=libc.dispatch_queue_create(b"mac-remote.virtual-display", None))
+        with objc.autorelease_pool():
+            desc = C("CGVirtualDisplayDescriptor").alloc().init()
+            desc.setQueue_(VirtualDisplay._queue)
+            desc.setName_("mac-remote")
+            desc.setMaxPixelsWide_(width * 2)
+            desc.setMaxPixelsHigh_(height * 2)
+            # Taille physique d'un écran Retina (~220 pixels par pouce).
+            desc.setSizeInMillimeters_((width * 2 / 220 * 25.4, height * 2 / 220 * 25.4))
+            desc.setVendorID_(0x6D72)
+            desc.setProductID_(1)
+            desc.setSerialNum_(1)
+            vd = C("CGVirtualDisplay").alloc().initWithDescriptor_(desc)
+            if vd is None:
+                raise OSError("macOS refuse de créer l'écran virtuel")
+            settings = C("CGVirtualDisplaySettings").alloc().init()
+            settings.setHiDPI_(1)
+            settings.setModes_([C("CGVirtualDisplayMode").alloc()
+                                .initWithWidth_height_refreshRate_(width, height, 60.0)])
+            if not vd.applySettings_(settings):
+                raise OSError("macOS refuse la définition de l'écran virtuel")
+        self._vd, self.id = vd, vd.displayID()
+        self.size = (width, height)
+
+    def close(self):
+        import objc
+        with objc.autorelease_pool():
+            self._vd = None
+
+
+class VirtualDisplayKeeper:
+    """Garde un écran à capturer. Mode « auto » : un écran virtuel apparaît quand aucun vrai
+    écran n'est branché (Mac mini sans moniteur) et s'efface quand un écran revient.
+    Mode « always » : l'écran virtuel reste, en plus des autres (pastille « Écran 1/2 »)."""
+
+    def __init__(self, mode, size):
+        self.mode, self.size = mode, size
+        self.vd = None
+        self.failed = False
+        self._stop = threading.Event()
+
+    def _others(self):
+        import Quartz as Q
+        err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
+        own = self.vd.id if self.vd else None
+        return [] if err else [d for d in ids[:n] if d != own]
+
+    def check(self):
+        """Crée ou retire l'écran virtuel selon les écrans branchés."""
+        if self.failed:
+            return
+        want = self.mode == "always" or not self._others()
+        if want and self.vd is None:
+            try:
+                self.vd = VirtualDisplay(*self.size)
+            except Exception as e:  # noqa: BLE001 — sans écran virtuel, le serveur continue
+                self.failed = True
+                log.error("écran virtuel impossible (%s) : sans écran branché, image indisponible", e)
+                return
+            log.info("écran virtuel %s ajouté (%dx%d points, Retina)%s", self.vd.id, *self.size,
+                     "" if self.mode == "always" else " : aucun écran branché")
+            self._wait_active(self.vd.id)
+        elif not want and self.vd is not None:
+            self.vd.close()
+            self.vd = None
+            log.info("écran branché : écran virtuel retiré")
+
+    @staticmethod
+    def _wait_active(display, timeout=3.0):
+        import Quartz as Q
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
+            if not err and display in ids[:n]:
+                return
+            time.sleep(0.1)
+
+    def start(self):
+        def loop():
+            while not self._stop.wait(2.0):
+                try:
+                    self.check()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("surveillance des écrans : %s", e)
+        threading.Thread(target=loop, name="ecran-virtuel", daemon=True).start()
+
+    def stop(self):
+        self._stop.set()
+        if self.vd is not None:
+            self.vd.close()
+            self.vd = None
 
 
 class TestSource:
@@ -1019,6 +1136,8 @@ async def on_shutdown(app):
     close = getattr(app["source"], "close", None)
     if close:
         close()
+    if app["keeper"]:
+        app["keeper"].stop()
 
 
 def load_token(renew):
@@ -1086,9 +1205,21 @@ def main():
                     help="supprime le mot de passe (retour au lien à jeton), puis quitte")
     ap.add_argument("--clear-totp", action="store_true",
                     help="supprime le code Google Authenticator, puis quitte")
+    ap.add_argument("--virtual-display", choices=("auto", "always", "off"), default="auto",
+                    help="écran virtuel : auto (si aucun écran n'est branché, défaut), "
+                         "always (toujours, en plus des autres) ou off")
+    ap.add_argument("--virtual-size", default="1280x590", metavar="LxH",
+                    help="taille de l'écran virtuel en points, rendu Retina ; défaut 1280x590, "
+                         "le format d'un iPhone à l'horizontale")
     ap.add_argument("--dry-run", action="store_true",
                     help="mire + entrées journalisées (test sans Mac)")
     args = ap.parse_args()
+    try:
+        vsize = tuple(int(v) for v in args.virtual_size.lower().split("x"))
+        if len(vsize) != 2 or not all(200 <= v <= 4096 for v in vsize):
+            raise ValueError
+    except ValueError:
+        ap.error("--virtual-size attend une taille comme 1280x590 (200 à 4096 points)")
     if args.clear_totp:
         TOTP_FILE.unlink(missing_ok=True)
         return print("Code Google Authenticator supprimé. Relance le serveur s'il tourne déjà.")
@@ -1107,6 +1238,7 @@ def main():
         mod.MAX_BITRATE = bps
         mod.DEFAULT_BITRATE = max(mod.MIN_BITRATE, bps // 2)
 
+    keeper = None
     if args.dry_run:
         inp = DummyInput()
         source = TestSource(inp)
@@ -1114,12 +1246,16 @@ def main():
         sys.exit("Ce serveur pilote un Mac. Hors macOS, utilisez --dry-run.")
     else:
         check_permissions()
+        if args.virtual_display != "off":
+            keeper = VirtualDisplayKeeper(args.virtual_display, vsize)
+            keeper.check()  # avant QuartzInput : il lui faut au moins un écran
+            keeper.start()
         inp = QuartzInput()
         source = ScreenSource(args.max_width, args.fps, inp)
 
     app = web.Application()
     app.update(token=load_token(args.new_token), password=load_password(), totp=load_totp(),
-               guard=LoginGuard(),
+               guard=LoginGuard(), keeper=keeper,
                input=inp, source=source, fps=args.fps, state={})
     app.router.add_get("/", index)
     app.router.add_post("/", login)
