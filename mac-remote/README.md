@@ -139,8 +139,8 @@ du bord d'un écran le fait passer sur l'écran voisin, et l'image suit.
 --clear-totp       supprime le code Google Authenticator, puis quitte
 --virtual-display  auto (défaut) : écran virtuel si aucun écran n'est branché ;
                    always : toujours, en plus des autres ; off : jamais
---virtual-size     taille de l'écran virtuel en points, rendu Retina, quand un téléphone
-                   pilote (défaut 1280x590, le format d'un iPhone à l'horizontale)
+--virtual-size     taille de l'écran virtuel en points, rendu Retina, avant qu'un appareil
+                   se connecte (défaut 1746x806, ce que demande un iPhone à l'horizontale)
 --dry-run          mire + entrées journalisées, pour tester sans Mac
 ```
 
@@ -148,12 +148,18 @@ du bord d'un écran le fait passer sur l'écran voisin, et l'image suit.
 
 Sans écran, macOS ne dessine rien, ou seulement un écran de secours en 1920x1080 sans Retina
 (texte flou). Le serveur crée alors un écran virtuel Retina (même technique que BetterDisplay
-ou DeskPad), qui prend la forme de l'appareil qui pilote :
+ou DeskPad), qui prend la forme de l'écran de l'appareil qui pilote (à l'horizontale) : en
+plein écran, l'image le remplit sans bandes noires. Sa taille par défaut est la surface d'un
+MacBook Air 13 pouces (1470x956 points), jamais moins que l'écran de l'appareil :
 
-- **Mac ou iPad** : celle de son écran (1512x982 points pour un MacBook Pro 14 pouces, rendus
-  en 3024x1964 pixels ; au plus 1920x1200 points). En plein écran, l'image remplit l'écran
-  sans bandes noires, un pixel envoyé par pixel affiché.
-- **iPhone** : `--virtual-size`, le format d'un iPhone à l'horizontale.
+- **Mac** : la taille de son écran (1512x982 points pour un MacBook Pro 14 pouces, rendus
+  en 3024x1964 pixels), un pixel envoyé par pixel affiché.
+- **iPad** : un peu plus grand que son écran (1418x990 points pour un iPad 11 pouces).
+- **iPhone** : 1746x806 points, un Mac de taille normale en petit.
+
+Le bouton « Taille » (barre du bas, iPhone à la verticale) change de cran, de « plus grand »
+à « plus d'espace », comme dans Réglages › Moniteurs ; au plus 1920x1200 points. Chaque
+appareil retient son choix.
 
 Les fenêtres restent sur l'écran quand il change de forme ; macOS les recadre au besoin.
 Le serveur vérifie toutes les 2 s : l'écran virtuel disparaît quand un vrai écran est

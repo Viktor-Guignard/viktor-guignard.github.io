@@ -704,8 +704,8 @@ MACOS_PLACEHOLDER = (0x756E6B6E, 0x76697274)
 
 
 def fit_size(w, h, default):
-    """Taille d'écran virtuel (points) pour un appareil dont l'écran fait w x h points :
-    même format, à l'horizontale, au plus FIT_MAX. Sans taille (téléphone) : `default`."""
+    """Taille d'écran virtuel (points) demandée par la page : w x h, à l'horizontale, réduite
+    au besoin à FIT_MAX en gardant le format. Sans taille (ancienne page) : `default`."""
     try:
         w, h = float(w), float(h)
     except (TypeError, ValueError):
@@ -828,9 +828,8 @@ class VirtualDisplayKeeper:
             log.info("écran branché : écran virtuel retiré")
 
     def fit(self, w=None, h=None):
-        """Donne à l'écran virtuel la forme de l'écran de l'appareil qui pilote (w x h points),
-        ou la taille par défaut sans w ni h (téléphone). L'image reste nette : un pixel envoyé
-        par pixel affiché."""
+        """Donne à l'écran virtuel la taille demandée par la page (w x h points, à la forme de
+        l'écran de l'appareil qui pilote), ou la taille par défaut sans w ni h."""
         size = fit_size(w, h, self.default) if w and h else self.default
         with self._lock:
             self.size = size
@@ -1290,14 +1289,14 @@ async def ws_handler(request):
                 continue
             try:
                 data = json.loads(msg.data)
-                if data.get("t") == "screen":  # taille de l'écran de l'appareil qui pilote
+                if data.get("t") == "screen":  # taille voulue pour l'écran du Mac
                     keeper = request.app["keeper"]
                     if keeper:
                         await asyncio.to_thread(keeper.fit, data.get("w"), data.get("h"))
                     elif data.get("w"):
-                        log.info("écran de l'appareil : %sx%s points", data.get("w"), data.get("h"))
+                        log.info("écran demandé : %sx%s points", data.get("w"), data.get("h"))
                     else:
-                        log.info("écran de l'appareil : téléphone, taille par défaut")
+                        log.info("écran demandé : taille par défaut")
                 else:
                     handle_input(inp, data)
             except Exception as e:  # noqa: BLE001
@@ -1394,10 +1393,11 @@ def main():
     ap.add_argument("--virtual-display", choices=("auto", "always", "off"), default="auto",
                     help="écran virtuel : auto (si aucun écran n'est branché, défaut), "
                          "always (toujours, en plus des autres) ou off")
-    ap.add_argument("--virtual-size", default="1280x590", metavar="LxH",
-                    help="taille de l'écran virtuel en points, rendu Retina, pour un téléphone "
-                         "(un ordinateur ou un iPad lui donne la forme de son écran) ; défaut "
-                         "1280x590, le format d'un iPhone à l'horizontale")
+    ap.add_argument("--virtual-size", default="1746x806", metavar="LxH",
+                    help="taille de l'écran virtuel en points, rendu Retina, avant qu'un "
+                         "appareil se connecte (la page la règle ensuite à la forme de son "
+                         "écran) ; défaut 1746x806, la taille qu'un iPhone à l'horizontale "
+                         "demande par défaut")
     ap.add_argument("--dry-run", action="store_true",
                     help="mire + entrées journalisées (test sans Mac)")
     args = ap.parse_args()
@@ -1406,7 +1406,7 @@ def main():
         if len(vsize) != 2 or not all(200 <= v <= 4096 for v in vsize):
             raise ValueError
     except ValueError:
-        ap.error("--virtual-size attend une taille comme 1280x590 (200 à 4096 points)")
+        ap.error("--virtual-size attend une taille comme 1746x806 (200 à 4096 points)")
     if args.clear_totp:
         TOTP_FILE.unlink(missing_ok=True)
         return print("Code Google Authenticator supprimé. Relance le serveur s'il tourne déjà.")
