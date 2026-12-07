@@ -223,6 +223,8 @@ ferme en plus l'accès par le réseau local.
 - Capture par ScreenCaptureKit (macOS 12.3+), repli sur mss (moins de 10 images/s en Retina).
 - Encodage logiciel (x264, préréglage « veryfast ») : moins de 10 ms par image en
   3024×1964 sur un Mac mini M6. Sur un Mac Intel, baisse `--max-width` si l'image saccade.
+  Une seule image clé au départ, puis seulement si le réseau en perd une : le débit suit
+  le réseau sans relancer l'encodeur, et la taille de chaque image reste bornée.
 - Les raccourcis suivent la disposition clavier active au lancement du script : relance-le
   si tu en changes.
 - Tant que le téléphone regarde l'écran, macOS affiche l'icône de partage d'écran dans la

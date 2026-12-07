@@ -886,25 +886,37 @@ class TestSource:
 class ScreenH264Encoder(_h264.H264Encoder):
     """L'encodeur H.264 d'aiortc, réglé pour un écran Retina : préréglage « veryfast » (moins
     de 10 ms par image en 3024x1964 sur Apple Silicon), niveau 5.1 annoncé dans le flux (le
-    niveau 3.1 d'aiortc vaut pour du 720p). Mêmes paquets RTP, même profil Baseline."""
+    niveau 3.1 d'aiortc vaut pour du 720p). Mêmes paquets RTP, même profil Baseline.
+
+    Pour un flux régulier, une seule image clé au départ, puis seulement à la demande du
+    navigateur (perte) ou quand la taille change : aiortc relance l'encodeur, donc envoie une
+    image clé de plusieurs centaines de Ko, chaque fois que le débit estimé bouge de 10 %, et
+    x264 en ajoute toutes les 250 images et à chaque changement de scène. Sur le Wi-Fi ou via
+    Tailscale, ces rafales se perdent, le navigateur réclame une image clé, et l'image saccade.
+    Ici le débit change à chaud, et un tampon VBV d'un dixième de seconde borne la taille de
+    chaque image."""
 
     def _encode_frame(self, frame, force_keyframe):
         c = self.codec
-        if c and (frame.width != c.width or frame.height != c.height
-                  or abs(self.target_bitrate - c.bit_rate) / c.bit_rate > 0.1):
+        if c and (frame.width != c.width or frame.height != c.height):
             self.reset()
         frame.pict_type = (av.video.frame.PictureType.I if force_keyframe
                            else av.video.frame.PictureType.NONE)
+        rate = self.target_bitrate
         if self.codec is None:
             c = self.codec = av.CodecContext.create("libx264", "w")
             c.width, c.height = frame.width, frame.height
-            c.bit_rate = self.target_bitrate
             c.pix_fmt = "yuv420p"
             c.framerate = fractions.Fraction(_h264.MAX_FRAME_RATE, 1)
             c.time_base = fractions.Fraction(1, _h264.MAX_FRAME_RATE)
-            c.options = {"preset": "veryfast", "tune": "zerolatency", "level": "51"}
+            c.gop_size = 1 << 30
+            c.options = {"preset": "veryfast", "tune": "zerolatency", "level": "51",
+                         "sc_threshold": "0"}
             c.profile = "Baseline"
-        data = b"".join(bytes(p) for p in self.codec.encode(frame))
+        if rate != c.bit_rate:
+            c.bit_rate = c.max_bit_rate = rate
+            c.rc_buffer_size = rate // 10
+        data = b"".join(bytes(p) for p in c.encode(frame))
         if data:
             yield from self._split_bitstream(data)
 
