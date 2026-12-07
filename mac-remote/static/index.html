@@ -74,6 +74,7 @@
   }
   #bar button.on { background: rgba(255,255,255,.18); color: var(--ink); }
   #bar .ico { width: 8px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+  #bar button.rec { background: #d70015; color: #fff; }       /* micro ouvert */
   /* Coque aluminium « noir sidéral », puits de clavier noir, touches noires mates. */
   #deck {
     flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px;
@@ -153,7 +154,7 @@
       fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
     <div id="status">Connexion…</div>
     <button id="btn-display" hidden aria-label="Afficher l'écran suivant">Écran 1/2</button>
-    <div id="hint" hidden>Touche le micro du clavier de l'iPhone pour dicter</div>
+    <div id="hint" hidden></div>
   </div>
   <div id="bar">
     <button id="btn-pass" aria-label="Mot de passe ou code Google Authenticator">Sécurité</button>
@@ -556,50 +557,93 @@ for (const part of ['kb', 'pad']) {
     () => showPart(part, deck.classList.contains('no' + part)));
 }
 
-/* --------------------------------------- dictée et clavier de l'iPhone */
-/* « Dicter » ouvre le clavier de l'iPhone sur un champ invisible : son micro dicte, et le Mac
-   reçoit le même texte. La dictée récrit parfois les derniers mots en cours de route : on
-   compare le champ à ce qui est déjà parti, puis on efface et retape seulement la différence.
-   (La reconnaissance vocale du navigateur exigerait HTTPS ; le clavier marche partout.) */
+/* ----------------------------------------------------------- dictée */
+/* En HTTPS (adresse Tailscale), « Dicter » écoute directement : la reconnaissance vocale de
+   Safari (celle de Siri) écrit sur le Mac au fil de la parole. En HTTP, Safari la refuse :
+   le bouton ouvre alors le clavier de l'iPhone sur un champ invisible, dont le micro dicte.
+   Dans les deux cas le texte se récrit en cours de route : on compare le nouveau texte à ce
+   qui est déjà parti, puis on efface et retape seulement la différence. */
 const dict = $('dict'), btnDict = $('btn-dict'), hint = $('hint');
 const segmenter = window.Intl && Intl.Segmenter ? new Intl.Segmenter() : null;
 const graphemes = s => segmenter ? Array.from(segmenter.segment(s), g => g.segment) : Array.from(s);
 const NAMED = { '\n': 'Enter', '\t': 'Tab' };
-let typed = [], hintTimer = null, dictWasOn = false;
-function syncDict() {
-  const now = graphemes(dict.value);
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let voice = !!Recognition && window.isSecureContext;   // micro direct possible
+let typed = [], hintTimer = null, dictWasOn = false, rec = null;
+function showHint(text, ms = 6000) {
+  hint.textContent = text; hint.hidden = false; clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { hint.hidden = true; }, ms);
+}
+function syncText(text) {
+  const now = graphemes(text);
   let same = 0;
   while (same < typed.length && same < now.length && typed[same] === now[same]) same++;
   for (let n = typed.length - same; n > 0; n--) send({ t: 'key', key: 'Backspace', mods: [] });
   for (const c of now.slice(same)) send({ t: 'key', key: NAMED[c] || c, mods: [] });
   typed = now;
-  if (now.length) hint.hidden = true;
+  if (now.length && !rec) hint.hidden = true;
 }
+function setDictButton(on, listening) {
+  btnDict.classList.toggle('on', on); btnDict.classList.toggle('rec', !!listening);
+  btnDict.setAttribute('aria-pressed', on);
+}
+
+/* Micro direct (HTTPS). */
+function startVoice() {
+  const r = rec = new Recognition();
+  r.lang = navigator.language || 'fr-FR';
+  r.continuous = true; r.interimResults = true;
+  typed = [];
+  r.onresult = e => {
+    if (r !== rec) return;
+    // Phrases successives : une espace entre elles si la reconnaissance n'en met pas.
+    syncText(Array.from(e.results, x => x[0].transcript).reduce(
+      (a, t) => a && t && !/\s$/.test(a) && !/^\s/.test(t) ? a + ' ' + t : a + t, ''));
+  };
+  r.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      voice = false;                         // prochain essai : clavier de l'iPhone
+      showHint('Micro refusé : autorise-le pour ce site (aA › Réglages du site web), ' +
+               'ou retouche « Dicter » pour le clavier de l\'iPhone', 9000);
+    } else if (e.error === 'no-speech') showHint('Rien entendu');
+    else if (e.error !== 'aborted') showHint('Dictée interrompue (' + e.error + ')');
+  };
+  r.onend = () => {
+    if (r !== rec) return;
+    rec = null; typed = []; setDictButton(false);
+    if (!hint.textContent.startsWith('Micro refusé')) hint.hidden = true;
+  };
+  try { r.start(); } catch (err) { rec = null; voice = false; return openKeyboard(); }
+  setDictButton(true, true);
+  showHint('J\'écoute… retouche « Dicter » pour arrêter', 4000);
+}
+
+/* Clavier de l'iPhone (HTTP, ou micro refusé). */
 function resetDict() { dict.value = ''; typed = []; }
-dict.addEventListener('input', e => { if (!e.isComposing) syncDict(); });
-dict.addEventListener('compositionend', syncDict);
+function openKeyboard() {
+  resetDict(); dict.focus();
+  if (document.activeElement === dict) setDictButton(true);   // si « focus » n'est pas venu
+  showHint('Touche le micro du clavier de l\'iPhone pour dicter');
+}
+dict.addEventListener('input', e => { if (!e.isComposing) syncText(dict.value); });
+dict.addEventListener('compositionend', () => syncText(dict.value));
 dict.addEventListener('keydown', e => {
   if (e.isComposing) return;
   if (e.key === 'Enter') {                  // retour : part tel quel, puis champ vidé
-    e.preventDefault(); syncDict(); send({ t: 'key', key: 'Enter', mods: [] }); resetDict();
+    e.preventDefault(); syncText(dict.value); send({ t: 'key', key: 'Enter', mods: [] }); resetDict();
   } else if (e.key === 'Backspace' && !dict.value) {
     send({ t: 'key', key: 'Backspace', mods: [] });   // champ vide : pas d'événement input
   }
 });
-dict.addEventListener('focus', () => {
-  btnDict.classList.add('on'); btnDict.setAttribute('aria-pressed', true);
-  hint.hidden = false; clearTimeout(hintTimer);
-  hintTimer = setTimeout(() => { hint.hidden = true; }, 6000);
-});
-dict.addEventListener('blur', () => {
-  btnDict.classList.remove('on'); btnDict.setAttribute('aria-pressed', false);
-  hint.hidden = true; resetDict();
-});
+dict.addEventListener('focus', () => setDictButton(true));
+dict.addEventListener('blur', () => { setDictButton(false); hint.hidden = true; resetDict(); });
+
 /* Le bouton ne doit pas voler le focus au champ : on note l'état avant le toucher. */
 btnDict.addEventListener('pointerdown', e => { dictWasOn = document.activeElement === dict; e.preventDefault(); });
 btnDict.addEventListener('click', () => {
+  if (rec) return rec.stop();               // écoute en cours : la fin du texte part encore
   if (dictWasOn) return dict.blur();
-  resetDict(); dict.focus();
+  voice ? startVoice() : openKeyboard();
 });
 
 /* Safari : bloque le zoom par pincement et le double-tap. */

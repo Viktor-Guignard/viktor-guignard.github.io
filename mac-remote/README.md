@@ -79,11 +79,18 @@ toute la hauteur et se pilote par les gestes sur l'image.
 Le clavier reprend la géométrie d'un clavier Apple français (ISO) : touches de même largeur,
 rangées décalées comme sur le Mac, touche Entrée en L.
 
-Le bouton « Dicter » ouvre le clavier de l'iPhone : touche son micro pour dicter, ou tape
-avec, correcteur et accents compris. Le Mac reçoit le même texte ; quand la dictée corrige un
-mot déjà écrit, la correction suit sur le Mac. « Retour » envoie Entrée. Retouche « Dicter »
-(ou « OK » sur le clavier de l'iPhone) pour le refermer. La dictée doit être activée sur
-l'iPhone : Réglages › Général › Clavier › Activer la dictée.
+Le bouton « Dicter » écrit sur le Mac ce que tu dis ; quand la dictée corrige un mot déjà
+écrit, la correction suit sur le Mac.
+
+- **Par l'adresse HTTPS** (voir plus bas) : un toucher, le bouton passe au rouge et écoute ;
+  retouche-le pour arrêter. Safari demande l'accès au micro ; pour ne plus le voir,
+  aA › Réglages du site web › Micro › Autoriser.
+- **Par une adresse `http://`**, Safari refuse le micro aux pages : le bouton ouvre alors le
+  clavier de l'iPhone. Touche son micro pour dicter, ou tape avec, correcteur et accents
+  compris. « Retour » envoie Entrée ; retouche « Dicter » (ou « OK ») pour le refermer.
+
+Dans les deux cas, la dictée doit être activée sur l'iPhone : Réglages › Général › Clavier ›
+Activer la dictée.
 
 Plusieurs écrans : l'image montre l'écran où se trouve le curseur. La pastille « Écran 1/2 »,
 en haut à droite de l'image, passe à l'écran suivant ; au trackpad, pousser le curseur au-delà
@@ -142,6 +149,25 @@ la maison, ou l'adresse Tailscale partout. L'appareil reste connecté 30 jours.
   Un code ne sert qu'une fois.
 - Téléphone perdu ou mot de passe oublié : `python3 server.py --clear-totp` ou
   `--clear-password` sur le Mac, puis relance le serveur.
+
+## Adresse HTTPS (Tailscale)
+
+Tailscale fournit un vrai certificat pour l'adresse du Mac dans ton réseau, sans rien
+exposer sur Internet. Avec elle, tout est chiffré et la dictée marche en un toucher.
+
+1. Console Tailscale › DNS › HTTPS Certificates › Enable HTTPS. Le nom du Mac
+   (`mac.ton-reseau.ts.net`) est alors publié dans les registres publics de certificats.
+2. Sur le Mac, une fois (le réglage survit aux redémarrages) :
+
+   ```sh
+   /Applications/Tailscale.app/Contents/MacOS/Tailscale serve --bg 8787
+   ```
+
+3. Sur l'iPhone, avec Tailscale activé : `https://<nom-du-mac>.<ton-reseau>.ts.net/`, sans
+   port. La première ouverture prend jusqu'à une minute, le temps d'obtenir le certificat.
+
+C'est un autre site pour Safari : il faut s'y connecter une fois (code ou mot de passe), et
+l'ajouter à nouveau à l'écran d'accueil. `tailscale serve --https=443 off` le retire.
 
 ## Sécurité
 
