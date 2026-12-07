@@ -1,7 +1,8 @@
 # mac-remote
 
-Piloter un Mac depuis Safari sur un iPhone ou un iPad : l'écran du Mac en haut,
-un clavier et un trackpad en bas. Aucune app à installer sur le téléphone, pas de Xcode.
+Piloter un Mac depuis Safari sur un iPhone, un iPad ou un autre Mac : l'écran du Mac en haut,
+un clavier et un trackpad en bas sur le téléphone ; sur un ordinateur, sa propre souris (ou
+son trackpad) et son clavier. Aucune app à installer, pas de Xcode.
 
 ## Installation (sur le Mac)
 
@@ -66,8 +67,11 @@ Les mêmes gestes marchent directement sur l'image du Mac, là où se pose le do
 iPhone tenu à l'horizontale : l'écran du Mac s'affiche seul, en grand ; le clavier et le
 trackpad reviennent à la verticale.
 
-Les boutons « Clavier » et « Trackpad » affichent ou masquent chacun leur partie (bouton allumé :
-affiché). Le choix est mémorisé sur le téléphone. Sans l'un ni l'autre, l'écran du Mac prend
+Par défaut, la page prend le matériel disponible : clavier et trackpad à l'écran sur un
+téléphone, rien sur un ordinateur ; sur un iPad, le clavier à l'écran s'efface à la première
+frappe sur un vrai clavier, et le trackpad au premier survol d'une souris. Les boutons
+« Clavier » et « Trackpad » affichent ou masquent chacun leur partie (bouton allumé :
+affiché) ; ce choix-là est mémorisé sur l'appareil. Sans l'un ni l'autre, l'écran du Mac prend
 toute la hauteur et se pilote par les gestes sur l'image.
 
 | Clavier | Effet |
@@ -90,7 +94,25 @@ Le bouton « Dicter » écrit sur le Mac ce que tu dis ; quand la dictée corrig
   compris. « Retour » envoie Entrée ; retouche « Dicter » (ou « OK ») pour le refermer.
 
 Dans les deux cas, la dictée doit être activée sur l'iPhone : Réglages › Général › Clavier ›
-Activer la dictée.
+Activer la dictée. Sur un ordinateur en `http://`, le bouton renvoie à la dictée de
+l'ordinateur lui-même (touche 🎤 ou son raccourci), qui écrit aussi sur le Mac.
+
+### Depuis un autre Mac (ou un iPad avec clavier et trackpad)
+
+Ouvre la même adresse dans Safari. La souris ou le trackpad survolent l'image et le curseur
+du Mac suit ; clic, clic droit (ou ⌃-clic), bouton du milieu, double-clic, glisser-déposer et
+défilement passent tels quels, avec ⌘ ⇧ ⌥ ⌃ tenus (⌘-clic, ⇧-clic, ⌥-glisser). Le clavier
+écrit sur le Mac : accents, touches mortes (^ puis e), appui long pour les accents, flèches,
+Suppr, Début/Fin, F1–F12 et raccourcis (⌘C, ⌘Z, ⌘⇧3…). Safari en plein écran (⌃⌘F) donne
+l'image la plus grande.
+
+- Les raccourcis que macOS ou Safari gardent pour eux (⌘Tab, ⌘Espace, ⌘Q, ⌘W, ⌘T, ⌘N…)
+  agissent sur l'ordinateur où tu tapes. Pour les envoyer au Mac, affiche le clavier à
+  l'écran (« Clavier ») : ⌘ puis la lettre.
+- ⌘C et ⌘V utilisent le presse-papiers du Mac piloté : il n'est pas partagé avec l'ordinateur
+  où tu tapes.
+- Les raccourcis suivent les caractères : un clavier QWERTY qui tape ⌘A fait ⌘A sur un Mac
+  AZERTY.
 
 Plusieurs écrans : l'image montre l'écran où se trouve le curseur. La pastille « Écran 1/2 »,
 en haut à droite de l'image, passe à l'écran suivant ; au trackpad, pousser le curseur au-delà
@@ -182,7 +204,7 @@ ferme en plus l'accès par le réseau local.
 - Pas de son.
 - L'image garde le format de l'écran du Mac (bandes noires) ; `--virtual-display always`
   ajoute un écran au format du téléphone.
-- Un écran affiché à la fois (celui du curseur), un seul téléphone à la fois.
+- Un écran affiché à la fois (celui du curseur), un seul appareil à la fois.
 - Capture par ScreenCaptureKit (macOS 12.3+), repli sur mss (moins de 10 images/s en Retina).
 - Encodage logiciel : 30 images/s en 1920×1200 sur un MacBook Pro Intel, au prix de deux
   cœurs ; baisse `--max-width` si l'image saccade.

@@ -51,13 +51,16 @@
     color: var(--ink); font-size: 12px; white-space: nowrap; pointer-events: none;
   }
   #hint[hidden] { display: none; }
-  /* Champ invisible qui reçoit le clavier et la dictée de l'iPhone. 16 px : sinon Safari
-     zoome sur le champ. Hors d'un parent « user-select: none », sinon iOS refuse la saisie. */
-  #dict {
+  /* Champs invisibles qui reçoivent la dictée et le clavier de l'iPhone (#dict), ou le
+     clavier d'un ordinateur (#keys). 16 px : sinon Safari zoome sur le champ. Hors d'un
+     parent « user-select: none », sinon iOS refuse la saisie. */
+  #dict, #keys {
     position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0;
     opacity: 0; resize: none; font-size: 16px; caret-color: transparent; pointer-events: none;
     -webkit-user-select: text; user-select: text;
   }
+  /* Souris d'un ordinateur sur l'image : sa propre flèche suffit, sans retard. */
+  #screen.mouse #cursor { visibility: hidden; }
   /* Glisser-déposer en cours : le curseur s'entoure de vert. */
   #cursor.grab { filter: drop-shadow(0 0 3px var(--led)) drop-shadow(0 0 3px var(--led)); }
 
@@ -70,7 +73,7 @@
   #bar button {
     appearance: none; border: 0; border-radius: 999px; padding: 5px 11px; min-width: 40px;
     background: rgba(255,255,255,.07); color: var(--ink-dim); font: inherit; font-size: 11px;
-    letter-spacing: .02em;
+    letter-spacing: .02em; white-space: nowrap;
   }
   #bar button.on { background: rgba(255,255,255,.18); color: var(--ink); }
   #bar .ico { width: 8px; height: 11px; margin-right: 4px; vertical-align: -1px; }
@@ -173,11 +176,15 @@
 </div>
 <textarea id="dict" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
           tabindex="-1" aria-label="Texte dicté"></textarea>
+<textarea id="keys" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          tabindex="-1" aria-label="Clavier du Mac"></textarea>
 
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
 const $ = id => document.getElementById(id);
 const video = $('video'), statusEl = $('status'), cursorEl = $('cursor'), screenEl = $('screen');
+/* Ordinateur (souris ou trackpad, vrai clavier) : pas de clavier ni de trackpad à l'écran. */
+const computer = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 function setStatus(text) { statusEl.hidden = !text; if (text) statusEl.textContent = text; }
 
@@ -247,7 +254,14 @@ function scheduleRetry() {
   clearTimeout(retry);
   retry = setTimeout(connectVideo, 1500);
 }
-video.addEventListener('playing', () => setStatus(''));
+let welcomed = false;
+video.addEventListener('playing', () => {
+  setStatus('');
+  if (computer && !welcomed) {
+    welcomed = true;
+    showHint('La souris, le trackpad et le clavier de cet appareil pilotent le Mac', 5000);
+  }
+});
 video.addEventListener('resize', () => placeCursor());
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && (!pc || pc.connectionState !== 'connected')) connectVideo();
@@ -277,11 +291,13 @@ const pad = $('pad');
 const TAP_MS = 250, TAP_PX = 8, DRAG_MS = 220, SPEED = 1.5;
 let acc = { dx: 0, dy: 0, sx: 0, sy: 0, pos: null }, flushPending = false;
 
+/* ⌘ ⇧ ⌥ ⌃ tenus sur le clavier d'un ordinateur, joints au message s'il y en a. */
+const withMods = (m, mods) => (mods && mods.length ? Object.assign(m, { mods }) : m);
 function flush() {
   flushPending = false;
-  if (acc.pos) send({ t: 'moveto', x: +acc.pos.x.toFixed(4), y: +acc.pos.y.toFixed(4) });
+  if (acc.pos) send(withMods({ t: 'moveto', x: +acc.pos.x.toFixed(4), y: +acc.pos.y.toFixed(4) }, acc.mods));
   if (acc.dx || acc.dy) send({ t: 'move', dx: +acc.dx.toFixed(2), dy: +acc.dy.toFixed(2) });
-  if (acc.sx || acc.sy) send({ t: 'scroll', dx: +acc.sx.toFixed(1), dy: +acc.sy.toFixed(1) });
+  if (acc.sx || acc.sy) send(withMods({ t: 'scroll', dx: +acc.sx.toFixed(1), dy: +acc.sy.toFixed(1) }, acc.smods));
   acc = { dx: 0, dy: 0, sx: 0, sy: 0, pos: null };
 }
 function queueFlush() { if (!flushPending) { flushPending = true; requestAnimationFrame(flush); } }
@@ -315,6 +331,7 @@ function cursorClient() {        // position du curseur du Mac, en pixels de la 
 }
 screenEl.addEventListener('pointerdown', e => {
   e.preventDefault();
+  if (e.pointerType === 'mouse') return mouse(e);
   if (!touches.size) {
     const p = toScreen(e.clientX, e.clientY);
     if (!p || p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;      // bandes noires
@@ -338,6 +355,7 @@ screenEl.addEventListener('pointerdown', e => {
   try { screenEl.setPointerCapture(e.pointerId); } catch (err) {}
 });
 screenEl.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') return mouse(e);
   const f = touches.get(e.pointerId); if (!f || !sg) return;
   const dx = e.clientX - f.x, dy = e.clientY - f.y;
   f.x = e.clientX; f.y = e.clientY;
@@ -363,6 +381,7 @@ screenEl.addEventListener('pointermove', e => {
   queueFlush();
 });
 function screenUp(e) {
+  if (e.pointerType === 'mouse') return mouse(e);
   if (!touches.delete(e.pointerId) || touches.size || !sg) return;
   stopHold(sg);
   flush();
@@ -386,6 +405,63 @@ function screenUp(e) {
 }
 screenEl.addEventListener('pointerup', screenUp);
 screenEl.addEventListener('pointercancel', screenUp);
+
+/* ---------------------------------------- souris et trackpad d'un ordinateur */
+/* Sur un Mac (ou un iPad avec souris ou trackpad), le pointeur survole l'image : le curseur
+   du Mac le suit ; boutons et défilement passent tels quels, avec ⌘ ⇧ ⌥ ⌃ tenus. Le double-
+   clic suit le rythme des appuis, comme sur le Mac. */
+const BUTTON_BITS = [[1, 'left'], [2, 'right'], [4, 'middle']];
+const mouseHeld = new Set(), mouseIgnored = new Set();
+const modsOf = e => [e.metaKey && 'cmd', e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift']
+  .filter(Boolean);
+let ctrlHeld = false;            // ⌃ vraiment tenue (sinon ⌃ + molette = pincement du trackpad)
+function mouse(e) {
+  autoHide('pad');
+  const p = toScreen(e.clientX, e.clientY);
+  const inside = !!p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+  const want = e.type === 'pointercancel' ? [] :
+    BUTTON_BITS.filter(([bit]) => e.buttons & bit).map(([, b]) => b);
+  for (const b of mouseIgnored) if (!want.includes(b)) mouseIgnored.delete(b);
+  const released = [...mouseHeld].filter(b => !want.includes(b));
+  // Un appui sur les bandes noires ne compte pas ; un glisser parti de l'image continue
+  // jusqu'au bord.
+  const pressed = want.filter(b => !mouseHeld.has(b) && !mouseIgnored.has(b));
+  if (!inside && !mouseHeld.size) { pressed.forEach(b => mouseIgnored.add(b)); pressed.length = 0; }
+  if (p && (inside || mouseHeld.size)) { acc.pos = clamp01(p); acc.mods = modsOf(e); }
+  if (pressed.length || released.length) {
+    flush();                                 // le clic part à la position exacte
+    for (const b of released) { mouseHeld.delete(b); send(withMods({ t: 'up', b }, modsOf(e))); }
+    for (const b of pressed) { mouseHeld.add(b); send(withMods({ t: 'down', b }, modsOf(e))); }
+    if (pressed.length) {
+      // Le texte suivant s'écrit au nouvel endroit. (Un iPad sans clavier garderait sinon
+      // le clavier à l'écran ouvert : là, c'est la première frappe qui donne le focus.)
+      if (computer) keys.focus({ preventScroll: true });
+      resetKeys();
+      try { screenEl.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+  } else if (acc.pos) queueFlush();
+  screenEl.classList.toggle('mouse', inside || mouseHeld.size > 0);
+}
+screenEl.addEventListener('pointerleave', e => {
+  if (e.pointerType === 'mouse' && !mouseHeld.size) screenEl.classList.remove('mouse');
+});
+addEventListener('blur', () => {         // fenêtre quittée : ne rien laisser enfoncé
+  for (const b of mouseHeld) send({ t: 'up', b });
+  mouseHeld.clear(); ctrlHeld = false;
+});
+/* Molette et défilement à deux doigts : le Mac fait défiler ce qui est sous le pointeur. */
+screenEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey && !ctrlHeld) return;       // pincement : ni zoom de la page ni défilement
+  autoHide('pad');
+  const p = toScreen(e.clientX, e.clientY);
+  if (p && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1) { acc.pos = p; acc.mods = modsOf(e); }
+  const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? screenEl.clientHeight : 1;
+  acc.sx -= e.deltaX * k; acc.sy -= e.deltaY * k;
+  // ⇧ : le navigateur a déjà rendu le défilement horizontal.
+  acc.smods = modsOf(e).filter(m => m !== 'shift');
+  queueFlush();
+}, { passive: false });
 
 /* Le trackpad : déplacements relatifs. */
 const fingers = new Map();
@@ -538,23 +614,35 @@ const btnDisplay = $('btn-display');
 for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
   btnDisplay.addEventListener(ev, e => e.stopPropagation());
 btnDisplay.addEventListener('pointerup', () => send({ t: 'display' }));
-/* Clavier et trackpad s'affichent ou se masquent chacun ; le choix est mémorisé sur le
-   téléphone. Bouton allumé = élément affiché. */
+/* Clavier et trackpad à l'écran : par défaut, seulement sans vrai clavier ni vraie souris.
+   Ordinateur : masqués d'emblée ; iPad auquel on branche un clavier ou un trackpad : la
+   partie correspondante s'efface à la première frappe ou au premier survol. Les boutons
+   les affichent ou les masquent (bouton allumé = affiché), et ce choix-là est mémorisé. */
 const deck = $('deck');
-function showPart(part, on) {            // part : 'kb' ou 'pad'
+function chosen(part) {                  // '1', '0', ou null sans choix
+  try {
+    const v = localStorage.getItem('show-' + part);
+    // Les versions précédentes enregistraient l'état sous « kb » / « pad » même sans
+    // toucher au bouton : sur un ordinateur, on l'ignore.
+    return v !== null ? v : computer ? null : localStorage.getItem(part);
+  } catch (e) { return null; }
+}
+function showPart(part, on, save) {      // part : 'kb' ou 'pad'
   deck.classList.toggle('no' + part, !on);
   const btn = $('btn-' + part);
   btn.classList.toggle('on', on);
   btn.setAttribute('aria-pressed', on);
-  try { localStorage.setItem(part, on ? '1' : '0'); } catch (e) {}
+  if (save) try { localStorage.setItem('show-' + part, on ? '1' : '0'); } catch (e) {}
   requestAnimationFrame(() => placeCursor());
 }
+function autoHide(part) {                // vrai matériel détecté en cours de route
+  if (!deck.classList.contains('no' + part) && chosen(part) === null) showPart(part, false);
+}
 for (const part of ['kb', 'pad']) {
-  let on = true;
-  try { on = localStorage.getItem(part) !== '0'; } catch (e) {}
-  showPart(part, on);
+  const c = chosen(part);
+  showPart(part, c === null ? !computer : c !== '0');
   $('btn-' + part).addEventListener('click',
-    () => showPart(part, deck.classList.contains('no' + part)));
+    () => showPart(part, deck.classList.contains('no' + part), true));
 }
 
 /* ----------------------------------------------------------- dictée */
@@ -574,14 +662,19 @@ function showHint(text, ms = 6000) {
   hint.textContent = text; hint.hidden = false; clearTimeout(hintTimer);
   hintTimer = setTimeout(() => { hint.hidden = true; }, ms);
 }
-function syncText(text) {
+/* Envoie ce qui change entre `before` (déjà tapé sur le Mac) et `text` ; renvoie le texte
+   désormais tapé, en graphèmes. */
+function sendDiff(before, text) {
   const now = graphemes(text);
   let same = 0;
-  while (same < typed.length && same < now.length && typed[same] === now[same]) same++;
-  for (let n = typed.length - same; n > 0; n--) send({ t: 'key', key: 'Backspace', mods: [] });
+  while (same < before.length && same < now.length && before[same] === now[same]) same++;
+  for (let n = before.length - same; n > 0; n--) send({ t: 'key', key: 'Backspace', mods: [] });
   for (const c of now.slice(same)) send({ t: 'key', key: NAMED[c] || c, mods: [] });
-  typed = now;
-  if (now.length && !rec) hint.hidden = true;
+  return now;
+}
+function syncText(text) {
+  typed = sendDiff(typed, text);
+  if (typed.length && !rec) hint.hidden = true;
 }
 function setDictButton(on, listening) {
   btnDict.classList.toggle('on', on); btnDict.classList.toggle('rec', !!listening);
@@ -643,8 +736,55 @@ btnDict.addEventListener('pointerdown', e => { dictWasOn = document.activeElemen
 btnDict.addEventListener('click', () => {
   if (rec) return rec.stop();               // écoute en cours : la fin du texte part encore
   if (dictWasOn) return dict.blur();
-  voice ? startVoice() : openKeyboard();
+  if (voice) return startVoice();
+  if (!computer) return openKeyboard();
+  // Ordinateur en HTTP : la dictée du système écrit dans le champ du clavier.
+  keys.focus({ preventScroll: true });
+  showHint('Lance la dictée de cet appareil (touche 🎤 ou son raccourci) : le texte part sur le Mac');
 });
+
+/* ------------------------------------------------ clavier d'un ordinateur */
+/* Le clavier de l'appareil (Mac, iPad avec clavier) écrit sur le Mac. Le texte passe par un
+   champ invisible : le système y compose touches mortes (^ puis e), accents par appui long
+   et saisies à plusieurs touches, puis le résultat part comme la dictée. Touches spéciales
+   et raccourcis (⌘, ⌃) partent tels quels ; un raccourci sans caractère connu du Mac
+   (⌘⌥ + lettre) part par la position de la touche. */
+const keys = $('keys');
+const KEY_NAMES = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'Home', 'End',
+  'PageUp', 'PageDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  ...Array.from({ length: 12 }, (_, i) => 'F' + (i + 1))]);
+const MOD_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'CapsLock',
+  'Fn', 'FnLock']);
+let keysTyped = [];
+function resetKeys() { keys.value = ''; keysTyped = []; }
+document.addEventListener('keydown', e => {
+  if (e.key === 'Control') ctrlHeld = true;
+  if (e.target === dict || e.isComposing || e.keyCode === 229 || MOD_KEYS.has(e.key)) return;
+  autoHide('kb');
+  // Focus donné pendant l'appui : le caractère arrive dans le champ.
+  if (document.activeElement !== keys) keys.focus({ preventScroll: true });
+  const altGr = e.getModifierState && e.getModifierState('AltGraph');   // clavier de PC
+  const mods = altGr ? [] : modsOf(e);
+  const named = KEY_NAMES.has(e.key) ? e.key
+    : e.key === ' ' && mods.some(m => m !== 'shift') ? 'Space' : null;
+  if (!named && !(mods.includes('cmd') || mods.includes('ctrl'))) return;   // texte
+  e.preventDefault();
+  send(named ? { t: 'key', key: named, mods } : { t: 'key', key: e.key, mods, code: e.code });
+  resetKeys();
+}, true);
+document.addEventListener('keyup', e => { if (e.key === 'Control') ctrlHeld = false; }, true);
+function syncKeys() {
+  keysTyped = sendDiff(keysTyped, keys.value);
+  if (keysTyped.length > 200) resetKeys();
+}
+keys.addEventListener('input', e => { if (!e.isComposing) syncKeys(); });
+keys.addEventListener('compositionend', syncKeys);
+keys.addEventListener('blur', resetKeys);
+/* Un clic (boutons compris) ne doit pas retirer le clavier au champ invisible. */
+document.addEventListener('mousedown', e => {
+  if (e.target !== dict && e.target !== keys) e.preventDefault();
+});
+if (computer) keys.focus({ preventScroll: true });
 
 /* Safari : bloque le zoom par pincement et le double-tap. */
 for (const ev of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu'])

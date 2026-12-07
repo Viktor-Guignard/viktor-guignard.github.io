@@ -53,7 +53,24 @@ MIN_PASSWORD = 8
 SPECIAL_KEYS = {
     "Enter": 36, "Tab": 48, "Space": 49, "Backspace": 51, "Escape": 53,
     "ArrowLeft": 123, "ArrowRight": 124, "ArrowDown": 125, "ArrowUp": 126,
+    "Delete": 117, "Home": 115, "End": 119, "PageUp": 116, "PageDown": 121,
+    "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97,
+    "F7": 98, "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
 }
+# Position physique (KeyboardEvent.code du navigateur) -> code de touche du Mac. Sert aux
+# raccourcis tapés sur le clavier d'un autre Mac quand le caractère ne suffit pas
+# (⌘⌥ + lettre donne « ∂ », ⌘ + touche morte donne « Dead ») : même position, même touche.
+PHYSICAL_KEYS = {
+    "KeyA": 0, "KeyS": 1, "KeyD": 2, "KeyF": 3, "KeyH": 4, "KeyG": 5, "KeyZ": 6, "KeyX": 7,
+    "KeyC": 8, "KeyV": 9, "IntlBackslash": 10, "KeyB": 11, "KeyQ": 12, "KeyW": 13,
+    "KeyE": 14, "KeyR": 15, "KeyY": 16, "KeyT": 17, "Digit1": 18, "Digit2": 19, "Digit3": 20,
+    "Digit4": 21, "Digit6": 22, "Digit5": 23, "Equal": 24, "Digit9": 25, "Digit7": 26,
+    "Minus": 27, "Digit8": 28, "Digit0": 29, "BracketRight": 30, "KeyO": 31, "KeyU": 32,
+    "BracketLeft": 33, "KeyI": 34, "KeyP": 35, "KeyL": 37, "KeyJ": 38, "Quote": 39,
+    "KeyK": 40, "Semicolon": 41, "Backslash": 42, "Comma": 43, "Slash": 44, "KeyN": 45,
+    "KeyM": 46, "Period": 47, "Backquote": 50,
+}
+MOUSE_BUTTONS = ("left", "right", "middle")
 # Touches « caractère » d'un clavier Apple (ANSI + ISO), hors touches spéciales.
 CHAR_KEYCODES = [k for k in range(0, 51) if k not in SPECIAL_KEYS.values()]
 DOUBLE_CLICK_S = 0.4
@@ -84,17 +101,18 @@ class DummyInput:
         self.x = min(max(self.x + dx, 0), self.w - 1)
         self.y = min(max(self.y + dy, 0), self.h - 1)
 
-    def move_to(self, nx, ny):
+    def move_to(self, nx, ny, mods=()):
         self.x, self.y = nx * self.w, ny * self.h
 
-    def button(self, button, down, drag=False):
-        self._log("button", button, "down" if down else "up", *(["drag"] if drag else []))
+    def button(self, button, down, drag=False, mods=()):
+        self._log("button", button, "down" if down else "up", *(["drag"] if drag else []),
+                  *sorted(mods))
 
-    def scroll(self, dx, dy):
-        self._log("scroll", round(dx), round(dy))
+    def scroll(self, dx, dy, mods=()):
+        self._log("scroll", round(dx), round(dy), *sorted(mods))
 
-    def key(self, key, mods):
-        self._log("key", key, sorted(mods))
+    def key(self, key, mods, phys=None):
+        self._log("key", key, sorted(mods), *([phys] if phys is not None else []))
 
 
 def _keyboard_layout():
@@ -181,6 +199,16 @@ class QuartzInput:
         self.flags = {
             "cmd": Q.kCGEventFlagMaskCommand, "ctrl": Q.kCGEventFlagMaskControl,
             "alt": Q.kCGEventFlagMaskAlternate, "shift": Q.kCGEventFlagMaskShift,
+        }
+        self.mouse_flags = 0  # ⌘, ⇧… tenus pendant un clic ou un glisser (souris d'un Mac)
+        # bouton -> (appui, relâché, glisser, numéro)
+        self.buttons = {
+            "left": (Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp,
+                     Q.kCGEventLeftMouseDragged, Q.kCGMouseButtonLeft),
+            "right": (Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp,
+                      Q.kCGEventRightMouseDragged, Q.kCGMouseButtonRight),
+            "middle": (Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp,
+                       Q.kCGEventOtherMouseDragged, Q.kCGMouseButtonCenter),
         }
         self.keycodes = self._read_layout()
         self.display = Q.CGMainDisplayID()
@@ -278,10 +306,18 @@ class QuartzInput:
         self.display = d
         self._goto(ox + w / 2, oy + h / 2)
 
+    def _flags(self, mods):
+        flags = 0
+        for m in mods:
+            flags |= self.flags.get(m, 0)
+        return flags
+
     def _post_mouse(self, kind, x, y, button=0, delta=None):
         Q = self.Q
         ev = Q.CGEventCreateMouseEvent(None, kind, (x, y), button)
         Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventClickState, self.click_state)
+        if self.mouse_flags:  # ⌘-clic, ⇧-clic, ⌥-glisser…
+            Q.CGEventSetFlags(ev, self.mouse_flags)
         if delta:  # certaines apps lisent le déplacement relatif d'un glisser
             Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventDeltaX, int(round(delta[0])))
             Q.CGEventSetIntegerValueField(ev, Q.kCGMouseEventDeltaY, int(round(delta[1])))
@@ -298,29 +334,32 @@ class QuartzInput:
             self.display = here[0]
         px, py = self._pos()
         delta = (x - px, y - py)
-        if "left" in self.down:
-            self._post_mouse(Q.kCGEventLeftMouseDragged, x, y, Q.kCGMouseButtonLeft, delta)
-        elif "right" in self.down:
-            self._post_mouse(Q.kCGEventRightMouseDragged, x, y, Q.kCGMouseButtonRight, delta)
+        held = next((b for b in MOUSE_BUTTONS if b in self.down), None)
+        if held:
+            _, _, dragged, number = self.buttons[held]
+            self._post_mouse(dragged, x, y, number, delta)
         else:
             self._post_mouse(Q.kCGEventMouseMoved, x, y, delta=delta)
 
     def move(self, dx, dy):
+        self.mouse_flags = 0
         x, y = self._pos()
         self._goto(x + dx, y + dy)
 
-    def move_to(self, nx, ny):
+    def move_to(self, nx, ny, mods=()):
         # Une position sur l'image reste sur l'écran affiché (le bord droit, x = 1,
         # appartiendrait sinon à l'écran voisin).
+        self.mouse_flags = self._flags(mods)
         ox, oy, w, h = self._bounds()
         self._goto(ox + min(nx * w, w - 1), oy + min(ny * h, h - 1))
 
-    def button(self, button, down, drag=False):
+    def button(self, button, down, drag=False, mods=()):
         """`drag` : appui qui commence un glisser-déposer, jamais compté comme double-clic
-        (sinon « tape puis glisser » ouvrirait le fichier dans le Finder)."""
-        Q = self.Q
+        (sinon « tape puis glisser » ouvrirait le fichier dans le Finder).
+        `mods` : touches tenues sur le clavier d'un autre Mac (⌘-clic, ⌃-clic…)."""
         x, y = self._pos()
-        left = button == "left"
+        pressed, released, _, number = self.buttons[button]
+        self.mouse_flags = self._flags(mods)
         if down:
             t, lx, ly, lb = self.last_click
             near = abs(x - lx) <= DOUBLE_CLICK_PX and abs(y - ly) <= DOUBLE_CLICK_PX
@@ -332,30 +371,35 @@ class QuartzInput:
                 self.click_state = 1
             self.last_click = (time.monotonic(), x, y, button)
             self.down.add(button)
-            kind = Q.kCGEventLeftMouseDown if left else Q.kCGEventRightMouseDown
         else:
             self.down.discard(button)
-            kind = Q.kCGEventLeftMouseUp if left else Q.kCGEventRightMouseUp
-        self._post_mouse(kind, x, y, Q.kCGMouseButtonLeft if left else Q.kCGMouseButtonRight)
+        self._post_mouse(pressed if down else released, x, y, number)
 
-    def scroll(self, dx, dy):
+    def scroll(self, dx, dy, mods=()):
         Q = self.Q
         ev = Q.CGEventCreateScrollWheelEvent(
             None, Q.kCGScrollEventUnitPixel, 2, int(round(dy)), int(round(dx)))
+        flags = self._flags(mods)
+        if flags:  # ⌘ ou ⌥ + molette (zoom dans certaines apps)
+            Q.CGEventSetFlags(ev, flags)
         Q.CGEventPost(Q.kCGHIDEventTap, ev)
 
-    def key(self, key, mods):
+    def key(self, key, mods, phys=None):
+        """`phys` : code de position (PHYSICAL_KEYS), repli des raccourcis dont le caractère
+        n'existe pas dans la disposition du Mac."""
         Q = self.Q
-        flags = 0
-        for m in mods:
-            flags |= self.flags.get(m, 0)
+        flags = self._flags(mods)
         code = SPECIAL_KEYS.get(key)
         shortcut = bool(set(mods) & {"cmd", "ctrl", "alt"})
         if code is None and shortcut:
-            code = self.keycodes.get(key.lower())
+            code = self.keycodes.get(key.lower()) if key else None
+            if code is None:
+                code = phys
             if code is None:
                 log.warning("pas de touche pour %r dans la disposition active", key)
                 return
+        elif code is None and not key:
+            return
         for is_down in (True, False):
             if code is not None:
                 ev = Q.CGEventCreateKeyboardEvent(None, code, is_down)
@@ -367,31 +411,40 @@ class QuartzInput:
             Q.CGEventPost(Q.kCGHIDEventTap, ev)
 
 
+def _mods(msg):
+    return [m for m in msg.get("mods", []) if m in ("cmd", "ctrl", "alt", "shift")]
+
+
 def handle_input(inp, msg):
     t = msg.get("t")
     if t == "move":
         inp.move(float(msg["dx"]), float(msg["dy"]))
     elif t == "moveto":
-        inp.move_to(min(max(float(msg["x"]), 0), 1), min(max(float(msg["y"]), 0), 1))
+        inp.move_to(min(max(float(msg["x"]), 0), 1), min(max(float(msg["y"]), 0), 1),
+                    _mods(msg))
     elif t in ("down", "up"):
-        inp.button("right" if msg.get("b") == "right" else "left", t == "down",
-                   drag=bool(msg.get("drag")))
+        b = msg.get("b") if msg.get("b") in MOUSE_BUTTONS else "left"
+        inp.button(b, t == "down", drag=bool(msg.get("drag")), mods=_mods(msg))
     elif t == "display":
         inp.next_display()
     elif t == "scroll":
-        inp.scroll(float(msg.get("dx", 0)), float(msg.get("dy", 0)))
+        inp.scroll(float(msg.get("dx", 0)), float(msg.get("dy", 0)), _mods(msg))
     elif t == "key":
         key = str(msg["key"])
-        mods = [m for m in msg.get("mods", []) if m in ("cmd", "ctrl", "alt", "shift")]
+        mods = _mods(msg)
+        phys = PHYSICAL_KEYS.get(msg.get("code"))
         if key not in SPECIAL_KEYS:
-            # Un nom de touche inconnu (« Delete », « F5 »…) ne doit pas être tapé en toutes
-            # lettres ; seul un caractère (ou un emoji composé) passe comme texte.
+            # Un nom de touche inconnu ne doit pas être tapé en toutes lettres ; seul un
+            # caractère (ou un emoji composé) passe comme texte. Exception : un raccourci
+            # sur une touche morte (⌘ + ^ donne « Dead ») part par sa position.
             if len(key) > 1 and key.isascii():
-                log.warning("touche inconnue ignorée : %r", key)
-                return
+                if phys is None or not set(mods) & {"cmd", "ctrl", "alt"}:
+                    log.warning("touche inconnue ignorée : %r", key)
+                    return
+                key = ""
             key = key[:8]
-        if key:
-            inp.key(key, mods)
+        if key or phys is not None:
+            inp.key(key, mods, phys)
 
 # ------------------------------------------------------------------ vidéo
 
@@ -1120,7 +1173,7 @@ async def ws_handler(request):
     finally:
         sockets.discard(ws)
         task.cancel()
-        for b in ("left", "right"):  # ne jamais laisser un bouton enfoncé
+        for b in MOUSE_BUTTONS:  # ne jamais laisser un bouton enfoncé
             if b in getattr(inp, "down", ()):
                 inp.button(b, False)
         log.info("télécommande déconnectée")
