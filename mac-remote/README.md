@@ -73,6 +73,17 @@ toute la hauteur et se pilote par les gestes sur l'image.
 | Clavier | Effet |
 |---|---|
 | ⌘, ctrl, opt, ⇧ | S'appliquent à la touche suivante (⌘ puis c = copier) |
+| ⇪ | Verrouille les majuscules (témoin vert) jusqu'au prochain appui |
+| #+= | Symboles et lettres accentuées |
+
+Le clavier reprend la géométrie d'un clavier Apple français (ISO) : touches de même largeur,
+rangées décalées comme sur le Mac, touche Entrée en L.
+
+Le bouton « Dicter » ouvre le clavier de l'iPhone : touche son micro pour dicter, ou tape
+avec, correcteur et accents compris. Le Mac reçoit le même texte ; quand la dictée corrige un
+mot déjà écrit, la correction suit sur le Mac. « Retour » envoie Entrée. Retouche « Dicter »
+(ou « OK » sur le clavier de l'iPhone) pour le refermer. La dictée doit être activée sur
+l'iPhone : Réglages › Général › Clavier › Activer la dictée.
 
 Plusieurs écrans : l'image montre l'écran où se trouve le curseur. La pastille « Écran 1/2 »,
 en haut à droite de l'image, passe à l'écran suivant ; au trackpad, pousser le curseur au-delà

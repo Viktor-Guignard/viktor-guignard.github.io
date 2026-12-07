@@ -45,6 +45,19 @@
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   }
   #btn-display[hidden] { display: none; }
+  #hint {
+    position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2;
+    padding: 7px 12px; border-radius: 999px; background: rgba(30,30,34,.9);
+    color: var(--ink); font-size: 12px; white-space: nowrap; pointer-events: none;
+  }
+  #hint[hidden] { display: none; }
+  /* Champ invisible qui reçoit le clavier et la dictée de l'iPhone. 16 px : sinon Safari
+     zoome sur le champ. Hors d'un parent « user-select: none », sinon iOS refuse la saisie. */
+  #dict {
+    position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0;
+    opacity: 0; resize: none; font-size: 16px; caret-color: transparent; pointer-events: none;
+    -webkit-user-select: text; user-select: text;
+  }
   /* Glisser-déposer en cours : le curseur s'entoure de vert. */
   #cursor.grab { filter: drop-shadow(0 0 3px var(--led)) drop-shadow(0 0 3px var(--led)); }
 
@@ -60,6 +73,7 @@
     letter-spacing: .02em;
   }
   #bar button.on { background: rgba(255,255,255,.18); color: var(--ink); }
+  #bar .ico { width: 8px; height: 11px; margin-right: 4px; vertical-align: -1px; }
   /* Coque aluminium « noir sidéral », puits de clavier noir, touches noires mates. */
   #deck {
     flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 8px;
@@ -73,13 +87,20 @@
   #deck.nokb.nopad { display: none; }
 
   #kb {
+    container-type: inline-size;
     flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--gap);
     padding: 4px; border-radius: 10px; background: var(--well);
     box-shadow: inset 0 1px 2px rgba(0,0,0,.8), 0 .5px 0 rgba(255,255,255,.08);
   }
-  .row { display: flex; gap: var(--gap); align-items: flex-end; }
+  /* Chaque rangée fait 13 unités ; --w : largeur d'une touche en unités. Une touche large
+     recouvre aussi les écarts qu'elle enjambe : les touches s'alignent d'une rangée à
+     l'autre, comme sur un clavier Apple. (cqw : 1 % de la largeur du clavier.) */
+  .row { display: flex; gap: var(--gap); align-items: flex-end;
+         --u: calc((100cqw - 12 * var(--gap)) / 13); }
   .key {
-    position: relative; flex: 1 1 0; min-width: 0; height: var(--kh);
+    --w: 1;
+    position: relative; flex: none; width: calc(var(--w) * var(--u) + (var(--w) - 1) * var(--gap));
+    height: var(--kh);
     display: flex; align-items: center; justify-content: center;
     border-radius: 5px; background: var(--key); color: var(--legend);
     font-size: 15px; font-weight: 400;
@@ -93,11 +114,13 @@
   .key.mod { flex-direction: column; align-items: flex-end; justify-content: space-between;
              padding: 5px 6px; font-size: 13px; }
   .key.mod small { align-self: stretch; text-align: center; font-size: 8.5px; color: var(--legend); }
-  .key.w12 { flex-grow: 1.25; } .key.w15 { flex-grow: 1.5; } .key.w18 { flex-grow: 1.8; }
-  .key.w5 { flex-grow: 4.6; }
+  /* Entrée en L, comme sur un clavier Apple français (ISO) : deux pièces jointes. */
+  .key.ent-t { height: calc(var(--kh) + var(--gap)); margin-bottom: calc(-1 * var(--gap));
+               border-bottom-right-radius: 0; box-shadow: inset 0 .5px 0 rgba(255,255,255,.09); }
+  .key.ent-b { border-top-left-radius: 0; border-top-right-radius: 0;
+               box-shadow: inset 0 -1px 0 rgba(0,0,0,.6); }
   .key.half { height: calc((var(--kh) - var(--gap)) / 2); font-size: 9px; border-radius: 4px; }
-  .stack { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
-  .stack .key { flex: 0 0 auto; }
+  .stack { flex: none; width: var(--u); display: flex; flex-direction: column; gap: var(--gap); }
   .key.hit { background: var(--key-hi); }
   .key.on { background: var(--key-hi); }
   .key.on::before {                      /* témoin vert, façon verrouillage majuscules */
@@ -130,9 +153,14 @@
       fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
     <div id="status">Connexion…</div>
     <button id="btn-display" hidden aria-label="Afficher l'écran suivant">Écran 1/2</button>
+    <div id="hint" hidden>Touche le micro du clavier de l'iPhone pour dicter</div>
   </div>
   <div id="bar">
     <button id="btn-pass" aria-label="Mot de passe ou code Google Authenticator">Sécurité</button>
+    <button id="btn-dict" aria-label="Dicter ou taper avec le clavier de l'iPhone"><svg class="ico"
+      viewBox="0 0 12 16" aria-hidden="true"><rect x="3.5" y=".75" width="5" height="9" rx="2.5"
+      fill="currentColor"/><path d="M1.5 7.5a4.5 4.5 0 0 0 9 0M6 12v3M3.5 15h5" fill="none"
+      stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Dicter</button>
     <button id="btn-layout" aria-label="Disposition du clavier">AZERTY</button>
     <button id="btn-kb" aria-label="Afficher ou masquer le clavier">Clavier</button>
     <button id="btn-pad" aria-label="Afficher ou masquer le trackpad">Trackpad</button>
@@ -142,6 +170,8 @@
     <div id="pad"></div>
   </div>
 </div>
+<textarea id="dict" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+          tabindex="-1" aria-label="Texte dicté"></textarea>
 
 <script>
 const token = new URLSearchParams(location.search).get('t') || '';
@@ -411,46 +441,51 @@ pad.addEventListener('pointerup', padUp);
 pad.addEventListener('pointercancel', padUp);
 
 /* ----------------------------------------------------------- clavier */
+// Quatre rangées de dix touches « caractère », posées comme sur un clavier Apple ISO.
 const LAYOUTS = {
-  AZERTY: ['azertyuiop', 'qsdfghjklm', "wxcvbn,.'"],
-  QWERTY: ['qwertyuiop', "asdfghjkl'", 'zxcvbnm,.'],
+  AZERTY: ['1234567890', 'azertyuiop', 'qsdfghjklm', "@wxcvbn,.'"],
+  QWERTY: ['1234567890', 'qwertyuiop', "asdfghjkl'", '@zxcvbnm,.'],
 };
-const SYMBOLS = ['-_/:;()@&"', '!?+=*%#€$~', 'éèàçù[]{}<>|\\'];
+const SYMBOLS = ['[]{}<>\\|^`', '-_/:;()&"*', '!?+=%#€$~§', 'éèêàâçùûîô'];
 const LABELS = { Escape: 'esc', Backspace: '⌫', Tab: '⇥', Enter: '↩', Space: '',
   ArrowLeft: '◀', ArrowRight: '▶', ArrowUp: '▲', ArrowDown: '▼',
-  shift: '⇧', ctrl: '⌃', alt: '⌥', cmd: '⌘', sym: '#+=' };
+  shift: '⇧', caps: '⇪', ctrl: '⌃', alt: '⌥', cmd: '⌘', sym: '#+=' };
 const WORDS = { ctrl: 'control', alt: 'option', cmd: 'command' };
 const MODS = ['shift', 'ctrl', 'alt', 'cmd'];
 const kb = $('kb');
 let layout = (navigator.language || '').toLowerCase().startsWith('fr') ? 'AZERTY' : 'QWERTY';
 try { layout = localStorage.getItem('layout') || layout; } catch (e) {}
-let symbols = false;
+let symbols = false, caps = false;
 const active = new Set();        // modificateurs armés pour la prochaine touche
 
-function keyEl(k, cls) {
+function keyEl(k, cls, w) {
   const d = document.createElement('div');
   d.className = 'key ' + (cls || '');
   d.dataset.k = k;
+  if (w) d.style.setProperty('--w', w);
   // Légendes en capitales comme sur un clavier Apple ; les accentuées restent telles quelles.
   d.textContent = k.length === 1 ? (symbols ? k : k.toUpperCase()) : LABELS[k];
+  if (cls && cls.includes('ent-t')) d.textContent = '';       // légende sur la pièce du bas
   if (WORDS[k]) d.insertAdjacentHTML('beforeend', `<small>${WORDS[k]}</small>`);
-  if (active.has(k) || (k === 'sym' && symbols)) d.classList.add('on');
+  if (active.has(k) || (k === 'sym' && symbols) || (k === 'caps' && caps)) d.classList.add('on');
   return d;
 }
 function render() {
   const rows = symbols ? SYMBOLS : LAYOUTS[layout];
+  // [touche, classes, largeur en unités] ; chaque rangée fait 13 unités. Décalages d'un
+  // clavier Apple : chiffres à 1, A à 1,5, Q à 1,75, rangée du bas à 1,25.
   const spec = [
-    [['Escape', 'fn l word'], ...'1234567890', ['Backspace', 'fn r w15']],
-    [['Tab', 'fn l w15'], ...rows[0]],
-    [...rows[1], ['Enter', 'fn r w15']],
-    [['shift', 'fn l w18'], ...rows[2], ['shift', 'fn r w18']],
-    [['ctrl', 'mod w12'], ['alt', 'mod w12'], ['cmd', 'mod w15'], ['Space', 'w5'],
-     ['sym', 'fn word w12'], ['ArrowLeft', 'half'],
+    [['Escape', 'fn l word', 1], ...rows[0], ['Backspace', 'fn r', 2]],
+    [['Tab', 'fn l', 1.5], ...rows[1], ['Enter', 'ent ent-t', 1.5]],
+    [['caps', 'fn l', 1.75], ...rows[2], ['Enter', 'fn r ent ent-b', 1.25]],
+    [['shift', 'fn l', 1.25], ...rows[3], ['shift', 'fn r', 1.75]],
+    [['ctrl', 'mod', 1.25], ['alt', 'mod', 1.25], ['cmd', 'mod', 1.5], ['Space', '', 4.75],
+     ['sym', 'fn word', 1.25], ['ArrowLeft', 'half'],
      [['ArrowUp', 'half'], ['ArrowDown', 'half']], ['ArrowRight', 'half']],
   ];
   const build = k => {
     if (!Array.isArray(k)) return keyEl(k);
-    if (!Array.isArray(k[0])) return keyEl(k[0], k[1]);
+    if (!Array.isArray(k[0])) return keyEl(...k);
     const st = document.createElement('div'); st.className = 'stack';   // ▲ sur ▼
     st.append(...k.map(build));
     return st;
@@ -465,7 +500,8 @@ function render() {
 function press(k) {
   const mods = [...active];
   const shortcut = mods.some(m => m !== 'shift');
-  if (k.length === 1 && !shortcut) send({ t: 'key', key: active.has('shift') ? k.toUpperCase() : k, mods: [] });
+  const upper = active.has('shift') || caps;
+  if (k.length === 1 && !shortcut) send({ t: 'key', key: upper ? k.toUpperCase() : k, mods: [] });
   else send({ t: 'key', key: k, mods });
 }
 let repeat = null;
@@ -475,13 +511,15 @@ kb.addEventListener('pointerdown', e => {
   const el = e.target.closest('.key'); if (!el) return;
   const k = el.dataset.k;
   if (k === 'sym') { symbols = !symbols; return render(); }
+  if (k === 'caps') { caps = !caps; return render(); }      // verrouillage : reste allumé
   if (MODS.includes(k)) { active.has(k) ? active.delete(k) : active.add(k); return render(); }
-  el.classList.add('hit');
+  const lit = el.classList.contains('ent') ? [...kb.querySelectorAll('.ent')] : [el];
+  lit.forEach(x => x.classList.add('hit'));
   press(k);
   stopRepeat();
   if (!active.size) repeat = setTimeout(() => { repeat = setInterval(() => press(k), 55); }, 420);
   const release = () => {
-    stopRepeat(); el.classList.remove('hit');
+    stopRepeat(); lit.forEach(x => x.classList.remove('hit'));
     removeEventListener('pointerup', release); removeEventListener('pointercancel', release);
     if (active.size) { active.clear(); render(); }       // modificateurs à usage unique
   };
@@ -517,6 +555,52 @@ for (const part of ['kb', 'pad']) {
   $('btn-' + part).addEventListener('click',
     () => showPart(part, deck.classList.contains('no' + part)));
 }
+
+/* --------------------------------------- dictée et clavier de l'iPhone */
+/* « Dicter » ouvre le clavier de l'iPhone sur un champ invisible : son micro dicte, et le Mac
+   reçoit le même texte. La dictée récrit parfois les derniers mots en cours de route : on
+   compare le champ à ce qui est déjà parti, puis on efface et retape seulement la différence.
+   (La reconnaissance vocale du navigateur exigerait HTTPS ; le clavier marche partout.) */
+const dict = $('dict'), btnDict = $('btn-dict'), hint = $('hint');
+const segmenter = window.Intl && Intl.Segmenter ? new Intl.Segmenter() : null;
+const graphemes = s => segmenter ? Array.from(segmenter.segment(s), g => g.segment) : Array.from(s);
+const NAMED = { '\n': 'Enter', '\t': 'Tab' };
+let typed = [], hintTimer = null, dictWasOn = false;
+function syncDict() {
+  const now = graphemes(dict.value);
+  let same = 0;
+  while (same < typed.length && same < now.length && typed[same] === now[same]) same++;
+  for (let n = typed.length - same; n > 0; n--) send({ t: 'key', key: 'Backspace', mods: [] });
+  for (const c of now.slice(same)) send({ t: 'key', key: NAMED[c] || c, mods: [] });
+  typed = now;
+  if (now.length) hint.hidden = true;
+}
+function resetDict() { dict.value = ''; typed = []; }
+dict.addEventListener('input', e => { if (!e.isComposing) syncDict(); });
+dict.addEventListener('compositionend', syncDict);
+dict.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter') {                  // retour : part tel quel, puis champ vidé
+    e.preventDefault(); syncDict(); send({ t: 'key', key: 'Enter', mods: [] }); resetDict();
+  } else if (e.key === 'Backspace' && !dict.value) {
+    send({ t: 'key', key: 'Backspace', mods: [] });   // champ vide : pas d'événement input
+  }
+});
+dict.addEventListener('focus', () => {
+  btnDict.classList.add('on'); btnDict.setAttribute('aria-pressed', true);
+  hint.hidden = false; clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => { hint.hidden = true; }, 6000);
+});
+dict.addEventListener('blur', () => {
+  btnDict.classList.remove('on'); btnDict.setAttribute('aria-pressed', false);
+  hint.hidden = true; resetDict();
+});
+/* Le bouton ne doit pas voler le focus au champ : on note l'état avant le toucher. */
+btnDict.addEventListener('pointerdown', e => { dictWasOn = document.activeElement === dict; e.preventDefault(); });
+btnDict.addEventListener('click', () => {
+  if (dictWasOn) return dict.blur();
+  resetDict(); dict.focus();
+});
 
 /* Safari : bloque le zoom par pincement et le double-tap. */
 for (const ev of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu'])
