@@ -38,13 +38,16 @@
   }
   #status[hidden] { display: none; }
   /* Plusieurs écrans : pastille par-dessus l'image (visible aussi à l'horizontale). */
-  #btn-display {
+  #btn-display, #btn-unfull {
     position: absolute; right: 8px; top: 8px; z-index: 2;
     appearance: none; border: 0; border-radius: 999px; padding: 7px 12px;
     background: rgba(30,30,34,.78); color: var(--ink); font: inherit; font-size: 12px;
     -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   }
   #btn-display[hidden] { display: none; }
+  /* Plein écran sans l'API du navigateur (iPhone) : pastille pour en sortir. */
+  #btn-unfull { right: auto; left: 8px; }
+  #btn-unfull[hidden] { display: none; }
   #hint {
     position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2;
     padding: 7px 12px; border-radius: 999px; background: rgba(30,30,34,.9);
@@ -136,6 +139,10 @@
     .key.mod small { display: none; }
   }
 
+  /* Plein écran : l'image seule, sans barre ni clavier à l'écran. */
+  #app.full #bar, #app.full #deck { display: none; }
+  #bar .ico.full { width: 11px; height: 11px; margin: 0; vertical-align: -2px; }
+
   /* Téléphone à l'horizontale : l'écran du Mac seul, en grand. */
   @media (orientation: landscape) and (max-height: 540px) {
     #bar, #deck { display: none; }
@@ -157,6 +164,7 @@
       fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
     <div id="status">Connexion…</div>
     <button id="btn-display" hidden aria-label="Afficher l'écran suivant">Écran 1/2</button>
+    <button id="btn-unfull" hidden aria-label="Quitter le plein écran">Quitter le plein écran</button>
     <div id="hint" hidden></div>
   </div>
   <div id="bar">
@@ -168,6 +176,9 @@
     <button id="btn-layout" aria-label="Disposition du clavier">AZERTY</button>
     <button id="btn-kb" aria-label="Afficher ou masquer le clavier">Clavier</button>
     <button id="btn-pad" aria-label="Afficher ou masquer le trackpad">Trackpad</button>
+    <button id="btn-full" aria-label="Plein écran"><svg class="ico full" viewBox="0 0 12 12"
+      aria-hidden="true"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5" fill="none"
+      stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
   <div id="deck">
     <div id="kb"></div>
@@ -193,7 +204,7 @@ let ws = null, queue = [];
 function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(token)}`);
-  ws.onopen = () => { queue.splice(0).forEach(m => ws.send(m)); };
+  ws.onopen = () => { sentScreen = ''; sendScreen(); queue.splice(0).forEach(m => ws.send(m)); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.t !== 'cursor') return;
@@ -204,6 +215,20 @@ function connectWS() {
   };
   ws.onclose = () => { ws = null; checkSession(); setTimeout(connectWS, 1000); };
 }
+/* Taille de cet écran, en points : le Mac donne à son écran virtuel la même forme, rendue
+   en Retina. Plein écran = image nette, sans bandes noires, un pixel envoyé par pixel
+   affiché. Un téléphone garde le format par défaut, pensé pour l'iPhone à l'horizontale. */
+let sentScreen = '';
+function sendScreen() {
+  const phone = Math.min(screen.width, screen.height) < 600;
+  const msg = phone ? { t: 'screen' } : { t: 'screen', w: screen.width, h: screen.height };
+  const key = JSON.stringify(msg);
+  if (key === sentScreen || !ws || ws.readyState !== 1) return;
+  sentScreen = key;
+  ws.send(key);
+}
+let screenTimer = null;          // fenêtre déplacée sur un autre écran : nouvelle taille
+addEventListener('resize', () => { clearTimeout(screenTimer); screenTimer = setTimeout(sendScreen, 800); });
 /* Connexion par mot de passe : si la session a expiré, revenir à la page de connexion. */
 function checkSession() {
   if (token) return;
@@ -644,6 +669,50 @@ for (const part of ['kb', 'pad']) {
   $('btn-' + part).addEventListener('click',
     () => showPart(part, deck.classList.contains('no' + part), true));
 }
+
+/* ------------------------------------------------------- plein écran */
+/* Mac, iPad : vrai plein écran du navigateur (Échap pour sortir ; dans Chrome et Edge, le
+   clavier y est verrouillé : Échap, ⌘W… partent au Mac, maintenir Échap pour sortir).
+   iPhone, ou navigateur qui refuse : la page masque elle-même barre, clavier et trackpad,
+   et une pastille en sort. */
+const app = $('app'), btnUnfull = $('btn-unfull');
+const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function setFull(on, byPage) {
+  app.classList.toggle('full', on);
+  btnUnfull.hidden = !(on && byPage);
+  $('btn-full').setAttribute('aria-pressed', on);
+  requestAnimationFrame(() => placeCursor());
+}
+function enterFull() {
+  const byPage = () => { if (!fsElement()) setFull(true, true); };
+  if (!canFullscreen) return byPage();
+  const el = document.documentElement;
+  try {
+    const r = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' })
+                                   : el.webkitRequestFullscreen();
+    if (r && r.catch) r.catch(byPage);              // refusé
+    setTimeout(byPage, 1500);                       // ou resté sans réponse
+  } catch (e) { byPage(); }
+}
+function leaveFull() {
+  if (fsElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  setFull(false);
+}
+function fullChanged() {
+  const on = !!fsElement();
+  setFull(on, false);
+  const kb = navigator.keyboard;
+  if (on && kb && kb.lock) kb.lock().catch(() => {});
+  else if (on && computer) showHint('Échap : quitter le plein écran', 3000);
+  if (!on && kb && kb.unlock) kb.unlock();
+}
+document.addEventListener('fullscreenchange', fullChanged);
+document.addEventListener('webkitfullscreenchange', fullChanged);
+$('btn-full').addEventListener('click', () => (app.classList.contains('full') ? leaveFull() : enterFull()));
+for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+  btnUnfull.addEventListener(ev, e => e.stopPropagation());
+btnUnfull.addEventListener('click', leaveFull);
 
 /* ----------------------------------------------------------- dictée */
 /* En HTTPS (adresse Tailscale), « Dicter » écoute directement : la reconnaissance vocale de

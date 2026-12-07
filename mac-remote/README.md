@@ -67,6 +67,14 @@ Les mêmes gestes marchent directement sur l'image du Mac, là où se pose le do
 iPhone tenu à l'horizontale : l'écran du Mac s'affiche seul, en grand ; le clavier et le
 trackpad reviennent à la verticale.
 
+Le bouton plein écran (⛶, au bout de la barre) ne laisse que l'image :
+
+- **Mac, iPad** : plein écran du navigateur. Échap en sort. Dans Chrome et Edge, le clavier
+  y est verrouillé : Échap, ⌘W, ⌘T… partent au Mac ; maintenir Échap pour sortir.
+- **iPhone** (Safari n'y a pas de plein écran) : barre, clavier et trackpad s'effacent ;
+  la pastille « Quitter le plein écran », en haut à gauche, les fait revenir. Ajoutée à
+  l'écran d'accueil, la page est déjà sans barre de Safari.
+
 Par défaut, la page prend le matériel disponible : clavier et trackpad à l'écran sur un
 téléphone, rien sur un ordinateur ; sur un iPad, le clavier à l'écran s'efface à la première
 frappe sur un vrai clavier, et le trackpad au premier survol d'une souris. Les boutons
@@ -123,27 +131,34 @@ du bord d'un écran le fait passer sur l'écran voisin, et l'image suit.
 ```
 --port 8787        port d'écoute
 --fps 30           images par seconde
---max-width 1920   largeur maximale de l'image envoyée
---bitrate 8        débit vidéo maximal en Mbit/s
+--max-width 3840   largeur maximale de l'image envoyée, en pixels
+--bitrate 25       débit vidéo maximal en Mbit/s (le téléphone le baisse si le réseau suit mal)
 --new-token        change le jeton (invalide les anciens liens et les sessions ouvertes)
 --set-password     choisit le mot de passe de la page de connexion, puis quitte
 --clear-password   supprime le mot de passe (retour au lien à jeton), puis quitte
 --clear-totp       supprime le code Google Authenticator, puis quitte
 --virtual-display  auto (défaut) : écran virtuel si aucun écran n'est branché ;
                    always : toujours, en plus des autres ; off : jamais
---virtual-size     taille de l'écran virtuel en points, rendu Retina (défaut 1280x590,
-                   le format d'un iPhone à l'horizontale)
+--virtual-size     taille de l'écran virtuel en points, rendu Retina, quand un téléphone
+                   pilote (défaut 1280x590, le format d'un iPhone à l'horizontale)
 --dry-run          mire + entrées journalisées, pour tester sans Mac
 ```
 
 ## Sans écran branché (Mac mini)
 
-Sans écran, macOS ne dessine rien et il n'y aurait rien à capturer. Le serveur crée alors un
-écran virtuel (même technique que BetterDisplay ou DeskPad), au format d'un iPhone à
-l'horizontale : pas de bandes noires. Il vérifie toutes les 2 s : l'écran virtuel disparaît
-quand un vrai écran est rebranché, et revient quand on le débranche. Il disparaît aussi à
-l'arrêt du serveur. `--virtual-display always` le garde en plus des autres écrans (pastille
-« Écran 1/2 »).
+Sans écran, macOS ne dessine rien, ou seulement un écran de secours en 1920x1080 sans Retina
+(texte flou). Le serveur crée alors un écran virtuel Retina (même technique que BetterDisplay
+ou DeskPad), qui prend la forme de l'appareil qui pilote :
+
+- **Mac ou iPad** : celle de son écran (1512x982 points pour un MacBook Pro 14 pouces, rendus
+  en 3024x1964 pixels ; au plus 1920x1200 points). En plein écran, l'image remplit l'écran
+  sans bandes noires, un pixel envoyé par pixel affiché.
+- **iPhone** : `--virtual-size`, le format d'un iPhone à l'horizontale.
+
+Les fenêtres restent sur l'écran quand il change de forme ; macOS les recadre au besoin.
+Le serveur vérifie toutes les 2 s : l'écran virtuel disparaît quand un vrai écran est
+rebranché, et revient quand on le débranche. Il disparaît aussi à l'arrêt du serveur.
+`--virtual-display always` le garde en plus des autres écrans (pastille « Écran 1/2 »).
 
 Cette API de macOS n'est pas documentée : une mise à jour de macOS peut la casser. Le journal
 le dit alors (« écran virtuel impossible ») ; une prise HDMI factice fait le même travail.
@@ -202,12 +217,12 @@ ferme en plus l'accès par le réseau local.
 ## Limites
 
 - Pas de son.
-- L'image garde le format de l'écran du Mac (bandes noires) ; `--virtual-display always`
-  ajoute un écran au format du téléphone.
+- Avec un vrai écran branché, l'image garde son format (bandes noires) et sa définition ;
+  `--virtual-display always` ajoute un écran virtuel à la forme de l'appareil.
 - Un écran affiché à la fois (celui du curseur), un seul appareil à la fois.
 - Capture par ScreenCaptureKit (macOS 12.3+), repli sur mss (moins de 10 images/s en Retina).
-- Encodage logiciel : 30 images/s en 1920×1200 sur un MacBook Pro Intel, au prix de deux
-  cœurs ; baisse `--max-width` si l'image saccade.
+- Encodage logiciel (x264, préréglage « veryfast ») : moins de 10 ms par image en
+  3024×1964 sur un Mac mini M6. Sur un Mac Intel, baisse `--max-width` si l'image saccade.
 - Les raccourcis suivent la disposition clavier active au lancement du script : relance-le
   si tu en changes.
 - Tant que le téléphone regarde l'écran, macOS affiche l'icône de partage d'écran dans la

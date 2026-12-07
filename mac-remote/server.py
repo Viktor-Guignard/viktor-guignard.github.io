@@ -31,9 +31,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+import av
 import numpy as np
 from aiohttp import WSMsgType, web
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+from aiortc import rtcrtpsender as _rtcrtpsender
 from aiortc.codecs import h264 as _h264, vpx as _vpx
 from aiortc.mediastreams import VideoStreamTrack
 from aiortc.rtcrtpsender import RTCRtpSender
@@ -504,7 +506,9 @@ class ScreenSource:
         display = self._wanted()
         if self.sck is not None and self.sck.stopped and resume:
             self.sck = None
-        if self.sck is not None and self.sck.display != display:  # autre écran affiché
+        if self.sck is not None and (
+                self.sck.display != display  # autre écran affiché
+                or self.sck.points != display_points(display) != (0, 0)):  # écran retaillé
             self.sck.stop()
             self.sck = None
         if self.sck is None and not self.sck_failed:
@@ -527,6 +531,12 @@ class ScreenSource:
 
 
 _SCK = {}
+
+
+def display_points(display):
+    import Quartz as Q
+    b = Q.CGDisplayBounds(display)
+    return int(b.size.width), int(b.size.height)
 
 
 def _sck_runtime():
@@ -606,6 +616,9 @@ class _SCKCapture:
         displays = {d.displayID(): d for d in content.displays()}
         display = displays.get(display_id) or displays[Q.CGMainDisplayID()]
         flt = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(display, [])
+        # Taille en points lue par CoreGraphics (à jour juste après un changement de taille,
+        # contrairement à ScreenCaptureKit) : ScreenSource la compare pour relancer la capture.
+        self.points = display_points(display_id)
         mode = Q.CGDisplayCopyDisplayMode(display.displayID())
         if mode:
             px_w, px_h = Q.CGDisplayModeGetPixelWidth(mode), Q.CGDisplayModeGetPixelHeight(mode)
@@ -614,7 +627,8 @@ class _SCKCapture:
                 scale = SCK.SCShareableContent.infoForFilter_(flt).pointPixelScale()
             except Exception:  # noqa: BLE001 — avant macOS 14
                 scale = 1
-            px_w, px_h = int(display.width() * scale), int(display.height() * scale)
+            pts = self.points if self.points != (0, 0) else (display.width(), display.height())
+            px_w, px_h = int(pts[0] * scale), int(pts[1] * scale)
         self.width, self.height = _even_size(px_w, px_h, max_width)
 
         cfg = SCK.SCStreamConfiguration.alloc().init()
@@ -681,11 +695,34 @@ class _SCKCapture:
                 pass
 
 
+# Taille maximale de l'écran virtuel, en points (rendu Retina : pixels ×2). Couvre l'écran
+# d'un MacBook (1512x982, 1728x1117) ; au-delà, la taille est réduite en gardant le format.
+FIT_MAX = (1920, 1200)
+# Écran de secours que macOS crée quand aucun écran n'est branché : 1920x1080, sans Retina.
+# Fabricant « unkn », modèle « virt ». L'écran virtuel Retina le remplace.
+MACOS_PLACEHOLDER = (0x756E6B6E, 0x76697274)
+
+
+def fit_size(w, h, default):
+    """Taille d'écran virtuel (points) pour un appareil dont l'écran fait w x h points :
+    même format, à l'horizontale, au plus FIT_MAX. Sans taille (téléphone) : `default`."""
+    try:
+        w, h = float(w), float(h)
+    except (TypeError, ValueError):
+        return default
+    w, h = max(w, h), min(w, h)
+    if h < 360:
+        return default
+    k = min(1.0, FIT_MAX[0] / w, FIT_MAX[1] / h)
+    return int(w * k) // 2 * 2, int(h * k) // 2 * 2
+
+
 class VirtualDisplay:
     """Écran virtuel, par l'API privée CGVirtualDisplay de CoreGraphics (celle de BetterDisplay
     ou DeskPad). Il existe tant que l'objet vit dans ce processus : l'arrêt du serveur le retire.
 
-    `width` × `height` en points, rendus en Retina (pixels ×2).
+    `width` × `height` en points, rendus en Retina (pixels ×2). `resize` en change la taille
+    sans le recréer : les fenêtres restent dessus.
     """
 
     _queue = None
@@ -704,8 +741,9 @@ class VirtualDisplay:
             desc = C("CGVirtualDisplayDescriptor").alloc().init()
             desc.setQueue_(VirtualDisplay._queue)
             desc.setName_("mac-remote")
-            desc.setMaxPixelsWide_(width * 2)
-            desc.setMaxPixelsHigh_(height * 2)
+            max_w, max_h = max(width, FIT_MAX[0]), max(height, FIT_MAX[1])
+            desc.setMaxPixelsWide_(max_w * 2)
+            desc.setMaxPixelsHigh_(max_h * 2)
             # Taille physique d'un écran Retina (~220 pixels par pouce).
             desc.setSizeInMillimeters_((width * 2 / 220 * 25.4, height * 2 / 220 * 25.4))
             desc.setVendorID_(0x6D72)
@@ -714,14 +752,28 @@ class VirtualDisplay:
             vd = C("CGVirtualDisplay").alloc().initWithDescriptor_(desc)
             if vd is None:
                 raise OSError("macOS refuse de créer l'écran virtuel")
-            settings = C("CGVirtualDisplaySettings").alloc().init()
-            settings.setHiDPI_(1)
-            settings.setModes_([C("CGVirtualDisplayMode").alloc()
-                                .initWithWidth_height_refreshRate_(width, height, 60.0)])
-            if not vd.applySettings_(settings):
+            if not self._apply(vd, width, height):
                 raise OSError("macOS refuse la définition de l'écran virtuel")
         self._vd, self.id = vd, vd.displayID()
         self.size = (width, height)
+
+    @staticmethod
+    def _apply(vd, width, height):
+        import objc
+        C = objc.lookUpClass
+        settings = C("CGVirtualDisplaySettings").alloc().init()
+        settings.setHiDPI_(1)
+        settings.setModes_([C("CGVirtualDisplayMode").alloc()
+                            .initWithWidth_height_refreshRate_(width, height, 60.0)])
+        return bool(vd.applySettings_(settings))
+
+    def resize(self, width, height):
+        import objc
+        with objc.autorelease_pool():
+            ok = self._apply(self._vd, width, height)
+        if ok:
+            self.size = (width, height)
+        return ok
 
     def close(self):
         import objc
@@ -735,19 +787,28 @@ class VirtualDisplayKeeper:
     Mode « always » : l'écran virtuel reste, en plus des autres (pastille « Écran 1/2 »)."""
 
     def __init__(self, mode, size):
-        self.mode, self.size = mode, size
+        self.mode, self.default = mode, size
+        self.size = size  # taille voulue : celle de l'appareil qui pilote, sinon `default`
         self.vd = None
         self.failed = False
         self._stop = threading.Event()
+        self._lock = threading.Lock()
 
     def _others(self):
+        """Vrais écrans branchés (ni le nôtre, ni l'écran de secours de macOS)."""
         import Quartz as Q
         err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
         own = self.vd.id if self.vd else None
-        return [] if err else [d for d in ids[:n] if d != own]
+        return [] if err else [
+            d for d in ids[:n] if d != own and
+            (Q.CGDisplayVendorNumber(d), Q.CGDisplayModelNumber(d)) != MACOS_PLACEHOLDER]
 
     def check(self):
         """Crée ou retire l'écran virtuel selon les écrans branchés."""
+        with self._lock:
+            self._check()
+
+    def _check(self):
         if self.failed:
             return
         want = self.mode == "always" or not self._others()
@@ -765,6 +826,20 @@ class VirtualDisplayKeeper:
             self.vd.close()
             self.vd = None
             log.info("écran branché : écran virtuel retiré")
+
+    def fit(self, w=None, h=None):
+        """Donne à l'écran virtuel la forme de l'écran de l'appareil qui pilote (w x h points),
+        ou la taille par défaut sans w ni h (téléphone). L'image reste nette : un pixel envoyé
+        par pixel affiché."""
+        size = fit_size(w, h, self.default) if w and h else self.default
+        with self._lock:
+            self.size = size
+            if self.vd is None or self.vd.size == size:
+                return
+            if self.vd.resize(*size):
+                log.info("écran virtuel : %dx%d points (Retina)", *size)
+            else:
+                log.warning("écran virtuel : macOS refuse la taille %dx%d", *size)
 
     @staticmethod
     def _wait_active(display, timeout=3.0):
@@ -806,6 +881,41 @@ class TestSource:
         x = (self.n * 6) % 680
         img[200:240, x:x + 40] = 255
         return VideoFrame.from_ndarray(img, format="rgb24").reformat(format="yuv420p")
+
+
+class ScreenH264Encoder(_h264.H264Encoder):
+    """L'encodeur H.264 d'aiortc, réglé pour un écran Retina : préréglage « veryfast » (moins
+    de 10 ms par image en 3024x1964 sur Apple Silicon), niveau 5.1 annoncé dans le flux (le
+    niveau 3.1 d'aiortc vaut pour du 720p). Mêmes paquets RTP, même profil Baseline."""
+
+    def _encode_frame(self, frame, force_keyframe):
+        c = self.codec
+        if c and (frame.width != c.width or frame.height != c.height
+                  or abs(self.target_bitrate - c.bit_rate) / c.bit_rate > 0.1):
+            self.reset()
+        frame.pict_type = (av.video.frame.PictureType.I if force_keyframe
+                           else av.video.frame.PictureType.NONE)
+        if self.codec is None:
+            c = self.codec = av.CodecContext.create("libx264", "w")
+            c.width, c.height = frame.width, frame.height
+            c.bit_rate = self.target_bitrate
+            c.pix_fmt = "yuv420p"
+            c.framerate = fractions.Fraction(_h264.MAX_FRAME_RATE, 1)
+            c.time_base = fractions.Fraction(1, _h264.MAX_FRAME_RATE)
+            c.options = {"preset": "veryfast", "tune": "zerolatency", "level": "51"}
+            c.profile = "Baseline"
+        data = b"".join(bytes(p) for p in self.codec.encode(frame))
+        if data:
+            yield from self._split_bitstream(data)
+
+
+def _get_encoder(codec, _original=_rtcrtpsender.get_encoder):
+    if codec.mimeType.lower() == "video/h264":
+        return ScreenH264Encoder()
+    return _original(codec)
+
+
+_rtcrtpsender.get_encoder = _get_encoder
 
 
 class ScreenTrack(VideoStreamTrack):
@@ -1167,7 +1277,17 @@ async def ws_handler(request):
             if msg.type != WSMsgType.TEXT:
                 continue
             try:
-                handle_input(inp, json.loads(msg.data))
+                data = json.loads(msg.data)
+                if data.get("t") == "screen":  # taille de l'écran de l'appareil qui pilote
+                    keeper = request.app["keeper"]
+                    if keeper:
+                        await asyncio.to_thread(keeper.fit, data.get("w"), data.get("h"))
+                    elif data.get("w"):
+                        log.info("écran de l'appareil : %sx%s points", data.get("w"), data.get("h"))
+                    else:
+                        log.info("écran de l'appareil : téléphone, taille par défaut")
+                else:
+                    handle_input(inp, data)
             except Exception as e:  # noqa: BLE001
                 log.warning("message ignoré (%s) : %.80s", e, msg.data)
     finally:
@@ -1248,9 +1368,10 @@ def main():
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--max-width", type=int, default=1920,
-                    help="largeur maximale de l'image envoyée (défaut 1920)")
-    ap.add_argument("--bitrate", type=float, default=8.0, help="débit vidéo max en Mbit/s")
+    ap.add_argument("--max-width", type=int, default=3840,
+                    help="largeur maximale de l'image envoyée, en pixels (défaut 3840)")
+    ap.add_argument("--bitrate", type=float, default=25.0,
+                    help="débit vidéo max en Mbit/s (défaut 25)")
     ap.add_argument("--new-token", action="store_true", help="génère un nouveau jeton")
     ap.add_argument("--set-password", action="store_true",
                     help="choisit le mot de passe de la page de connexion, puis quitte")
@@ -1262,8 +1383,9 @@ def main():
                     help="écran virtuel : auto (si aucun écran n'est branché, défaut), "
                          "always (toujours, en plus des autres) ou off")
     ap.add_argument("--virtual-size", default="1280x590", metavar="LxH",
-                    help="taille de l'écran virtuel en points, rendu Retina ; défaut 1280x590, "
-                         "le format d'un iPhone à l'horizontale")
+                    help="taille de l'écran virtuel en points, rendu Retina, pour un téléphone "
+                         "(un ordinateur ou un iPad lui donne la forme de son écran) ; défaut "
+                         "1280x590, le format d'un iPhone à l'horizontale")
     ap.add_argument("--dry-run", action="store_true",
                     help="mire + entrées journalisées (test sans Mac)")
     args = ap.parse_args()
