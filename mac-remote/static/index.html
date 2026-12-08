@@ -711,9 +711,15 @@ function setFull(on, byPage) {
   $('btn-full').setAttribute('aria-pressed', on);
   requestAnimationFrame(() => placeCursor());
 }
+/* iPhone : Safari garde ses barres. Ouverte depuis l'écran d'accueil, la page s'affiche
+   seule, comme une app (balises apple-mobile-web-app-* plus haut). */
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 function enterFull() {
   const byPage = () => { if (!fsElement()) setFull(true, true); };
-  if (!canFullscreen) return byPage();
+  if (!canFullscreen) {
+    if (!standalone) showHint('Sans les barres de Safari : Partager › Sur l’écran d’accueil', 7000);
+    return byPage();
+  }
   const el = document.documentElement;
   try {
     const r = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' })
