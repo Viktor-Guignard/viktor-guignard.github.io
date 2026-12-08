@@ -460,11 +460,11 @@ $('#backupBtn').onclick=()=>{
   $('#bImp').onclick=async()=>{let x;try{x=JSON.parse($('#bIn').value);if(x.app!=='carte-memoire'||!x.notes)throw 0}catch(e){toast('Ce texte n\'est pas une sauvegarde de la carte');return}
     if(x.from==='telephone'){toast('Ce sont des ajouts du téléphone : colle-les dans la carte Claude');return}
     close();const nn=Object.keys(x.notes).length;
-    if(!await ask(`Remplacer la copie de ce téléphone par ${nn} notes${x.date?' (sauvegarde du '+String(x.date).slice(0,16)+')':''} ?${f.n?` Tes ${f.n} ajout${s} fait${s} ici ser${f.n>1?'ont':'a'} perdu${s} si tu ne les as pas copiés.`:''}`,'Remplacer'))return;
+    if(!await ask(`Remplacer la copie de ce téléphone par ${nn} note${nn>1?'s':''}${x.date?' (sauvegarde du '+String(x.date).slice(0,16)+')':''} ?${f.n?` Tes ${f.n} ajout${s} fait${s} ici ser${f.n>1?'ont':'a'} perdu${s} si tu ne les as pas copiés.`:''}`,'Remplacer'))return;
     S.branches=x.branches||{};S.notes=x.notes;S.secrets=x.secrets||{};if(x.cfg)S.cfg=x.cfg;S.vault=x.vault||null;
     S.at=x.date||new Date().toLocaleString('fr-FR');S.atMs=Date.now();S.baseB=Object.keys(S.branches);
     S.key=null;S.plain={};S.shown={};S.sel=null;S.edit=null;S.q='';$('#q').value='';
-    lsSave();setSync('local');render(true);toast(`${nn} notes à jour sur ce téléphone`)};
+    lsSave();setSync('local');render(true);toast(`${nn} note${nn>1?'s':''} à jour sur ce téléphone`)};
 };
 const ro=new ResizeObserver(()=>draw());ro.observe(svg);
 
