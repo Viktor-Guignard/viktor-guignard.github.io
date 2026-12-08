@@ -38,7 +38,7 @@
   }
   #status[hidden] { display: none; }
   /* Plusieurs écrans : pastille par-dessus l'image (visible aussi à l'horizontale). */
-  #btn-display, #btn-unfull {
+  #btn-display, #btn-unfull, #btn-film {
     position: absolute; right: 8px; top: 8px; z-index: 2;
     appearance: none; border: 0; border-radius: 999px; padding: 7px 12px;
     background: rgba(30,30,34,.78); color: var(--ink); font: inherit; font-size: 12px;
@@ -48,6 +48,9 @@
   /* Plein écran sans l'API du navigateur (iPhone) : pastille pour en sortir. */
   #btn-unfull { right: auto; left: 8px; }
   #btn-unfull[hidden] { display: none; }
+  /* iPhone : la vidéo seule dans le lecteur d'iOS, sans barre d'état. */
+  #btn-film { right: auto; left: 50%; transform: translateX(-50%); }
+  #btn-film[hidden] { display: none; }
   #hint {
     position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 2;
     padding: 7px 12px; border-radius: 999px; background: rgba(30,30,34,.9);
@@ -149,6 +152,7 @@
                           top: calc(8px + env(safe-area-inset-top)); }
   #app.full #btn-display { right: calc(8px + env(safe-area-inset-right));
                            top: calc(8px + env(safe-area-inset-top)); }
+  #app.full #btn-film { top: calc(8px + env(safe-area-inset-top)); }
   #app.full #hint { bottom: calc(8px + env(safe-area-inset-bottom)); }
   #bar .ico.full { width: 11px; height: 11px; margin: 0; vertical-align: -2px; }
 
@@ -174,6 +178,7 @@
     <div id="status">Connexion…</div>
     <button id="btn-display" hidden aria-label="Afficher l'écran suivant">Écran 1/2</button>
     <button id="btn-unfull" hidden aria-label="Quitter le plein écran">Quitter le plein écran</button>
+    <button id="btn-film" hidden aria-label="Mode film : la vidéo seule, sans barre d'état">Film</button>
     <div id="hint" hidden></div>
   </div>
   <div id="bar">
@@ -243,6 +248,7 @@ const screenKey = () => Math.max(screen.width, screen.height) + 'x' + Math.min(s
 let areas = {};
 try { areas = JSON.parse(localStorage.getItem('mac-area')) || {}; } catch (e) {}
 function measureArea() {
+  if (video.webkitDisplayingFullscreen) return;           // mode film : la page est cachée
   if (!$('app').classList.contains('full') && getComputedStyle($('bar')).display !== 'none') return;
   const w = Math.max(screenEl.clientWidth, screenEl.clientHeight);
   const h = Math.min(screenEl.clientWidth, screenEl.clientHeight);
@@ -730,12 +736,13 @@ for (const part of ['kb', 'pad']) {
    clavier y est verrouillé : Échap, ⌘W… partent au Mac, maintenir Échap pour sortir).
    iPhone, ou navigateur qui refuse : la page masque elle-même barre, clavier et trackpad,
    et une pastille en sort. */
-const app = $('app'), btnUnfull = $('btn-unfull');
+const app = $('app'), btnUnfull = $('btn-unfull'), btnFilm = $('btn-film');
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 function setFull(on, byPage) {
   app.classList.toggle('full', on);
   btnUnfull.hidden = !(on && byPage);
+  btnFilm.hidden = !(on && byPage && typeof video.webkitEnterFullscreen === 'function');
   $('btn-full').setAttribute('aria-pressed', on);
   requestAnimationFrame(() => { placeCursor(); sendScreen(); });   // toute la place : mesure
 }
@@ -745,7 +752,10 @@ const standalone = navigator.standalone || matchMedia('(display-mode: standalone
 function enterFull() {
   const byPage = () => { if (!fsElement()) setFull(true, true); };
   if (!canFullscreen) {
-    if (!standalone) showHint('Sans les barres de Safari : Partager › Sur l’écran d’accueil', 7000);
+    // Conseil réservé à Safari : une app « kiosque » (vue web sans « Safari/ » dans son
+    // identité) cache déjà tout.
+    if (!standalone && /Safari\//.test(navigator.userAgent))
+      showHint('Sans les barres de Safari : Partager › Sur l’écran d’accueil', 7000);
     return byPage();
   }
   const el = document.documentElement;
@@ -774,6 +784,12 @@ $('btn-full').addEventListener('click', () => (app.classList.contains('full') ? 
 for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
   btnUnfull.addEventListener(ev, e => e.stopPropagation());
 btnUnfull.addEventListener('click', leaveFull);
+/* Mode film (iPhone) : la vidéo passe au lecteur plein écran d'iOS, comme un film, qui
+   masque la barre d'état. Le lecteur peut garder pour lui touchers, souris et clavier. */
+for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
+  btnFilm.addEventListener(ev, e => e.stopPropagation());
+btnFilm.addEventListener('click', () => { try { video.webkitEnterFullscreen(); } catch (e) {} });
+video.addEventListener('webkitendfullscreen', () => video.play().catch(() => {}));
 
 /* ----------------------------------------------------------- dictée */
 /* En HTTPS (adresse Tailscale), « Dicter » écoute directement : la reconnaissance vocale de
