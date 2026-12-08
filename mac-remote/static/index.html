@@ -62,7 +62,8 @@
     opacity: 0; resize: none; font-size: 16px; caret-color: transparent; pointer-events: none;
     -webkit-user-select: text; user-select: text;
   }
-  /* Souris d'un ordinateur sur l'image : sa propre flèche suffit, sans retard. */
+  /* Souris d'un ordinateur sur l'image : sa propre flèche suffit, sans retard (iPhone et
+     iPad gardent la flèche du Mac). */
   #screen.mouse #cursor { visibility: hidden; }
   /* Glisser-déposer en cours : le curseur s'entoure de vert. */
   #cursor.grab { filter: drop-shadow(0 0 3px var(--led)) drop-shadow(0 0 3px var(--led)); }
@@ -488,7 +489,9 @@ function mouse(e) {
       try { screenEl.setPointerCapture(e.pointerId); } catch (err) {}
     }
   } else if (acc.pos) queueFlush();
-  screenEl.classList.toggle('mouse', inside || mouseHeld.size > 0);
+  // Sur un ordinateur, sa propre flèche suffit. Sur un iPhone ou un iPad, le pointeur n'est
+  // qu'un rond, parfois masqué : la flèche du Mac reste affichée.
+  screenEl.classList.toggle('mouse', computer && (inside || mouseHeld.size > 0));
 }
 screenEl.addEventListener('pointerleave', e => {
   if (e.pointerType === 'mouse' && !mouseHeld.size) screenEl.classList.remove('mouse');
