@@ -140,8 +140,16 @@
     .key.mod small { display: none; }
   }
 
-  /* Plein écran : l'image seule, sans barre ni clavier à l'écran. */
+  /* Plein écran : l'image seule, sans barre ni clavier à l'écran. Elle passe aussi sous les
+     bords que iOS réserve (encoche, barre d'état, bande du bas) ; les pastilles restent
+     dans la zone sûre, pour rester touchables. */
   #app.full #bar, #app.full #deck { display: none; }
+  #app.full { padding: 0; }
+  #app.full #btn-unfull { left: calc(8px + env(safe-area-inset-left));
+                          top: calc(8px + env(safe-area-inset-top)); }
+  #app.full #btn-display { right: calc(8px + env(safe-area-inset-right));
+                           top: calc(8px + env(safe-area-inset-top)); }
+  #app.full #hint { bottom: calc(8px + env(safe-area-inset-bottom)); }
   #bar .ico.full { width: 11px; height: 11px; margin: 0; vertical-align: -2px; }
 
   /* Téléphone à l'horizontale : l'écran du Mac seul, en grand. */
