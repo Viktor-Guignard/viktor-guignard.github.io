@@ -226,14 +226,34 @@ function connectWS() {
 const MAC_AREA = 1470 * 956, MAC_MAX = [1920, 1200], SIZE_STEP = 1.17;
 let sizeLevel = 0;
 try { sizeLevel = Math.max(-2, Math.min(2, parseInt(localStorage.getItem('mac-size')) || 0)); } catch (e) {}
+/* La forme vient de la zone où l'image s'affiche quand elle a toute la place (plein écran,
+   ou iPhone à l'horizontale) : sur iPhone, Safari, l'encoche et la barre d'état en prennent
+   une partie. Mesurée alors, retenue pour chaque taille d'écran (iPhone plié ou déplié) ;
+   avant toute mesure, l'écran entier. Les petites variations (barre de Safari qui se replie)
+   ne changent rien : le Mac ne réarrange pas ses fenêtres pour si peu. */
+const screenKey = () => Math.max(screen.width, screen.height) + 'x' + Math.min(screen.width, screen.height);
+let areas = {};
+try { areas = JSON.parse(localStorage.getItem('mac-area')) || {}; } catch (e) {}
+function measureArea() {
+  if (!$('app').classList.contains('full') && getComputedStyle($('bar')).display !== 'none') return;
+  const w = Math.max(screenEl.clientWidth, screenEl.clientHeight);
+  const h = Math.min(screenEl.clientWidth, screenEl.clientHeight);
+  if (h < 150) return;
+  const old = areas[screenKey()];
+  if (old && Math.abs(w / h / (old[0] / old[1]) - 1) < 0.03 && Math.abs(w * h / (old[0] * old[1]) - 1) < 0.1) return;
+  areas[screenKey()] = [w, h];
+  try { localStorage.setItem('mac-area', JSON.stringify(areas)); } catch (e) {}
+}
 function macSize(level) {
-  const w = Math.max(screen.width, screen.height), h = Math.min(screen.width, screen.height);
+  const [w, h] = areas[screenKey()] ||
+    [Math.max(screen.width, screen.height), Math.min(screen.width, screen.height)];
   const f = Math.min(Math.max(1, Math.sqrt(MAC_AREA / (w * h))) * SIZE_STEP ** level,
                      MAC_MAX[0] / w, MAC_MAX[1] / h);
   return [Math.round(w * f / 2) * 2, Math.round(h * f / 2) * 2];
 }
 let sentScreen = '';
 function sendScreen() {
+  measureArea();
   const [w, h] = macSize(sizeLevel);
   const key = JSON.stringify({ t: 'screen', w, h });
   if (key === sentScreen || !ws || ws.readyState !== 1) return;
@@ -709,7 +729,7 @@ function setFull(on, byPage) {
   app.classList.toggle('full', on);
   btnUnfull.hidden = !(on && byPage);
   $('btn-full').setAttribute('aria-pressed', on);
-  requestAnimationFrame(() => placeCursor());
+  requestAnimationFrame(() => { placeCursor(); sendScreen(); });   // toute la place : mesure
 }
 /* iPhone : Safari garde ses barres. Ouverte depuis l'écran d'accueil, la page s'affiche
    seule, comme une app (balises apple-mobile-web-app-* plus haut). */
