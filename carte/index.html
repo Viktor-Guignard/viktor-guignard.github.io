@@ -11,136 +11,205 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ma carte">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14161b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F8F9F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1F1B1C" media="(prefers-color-scheme: dark)">
 <meta name="robots" content="noindex">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Kalam:wght@400;700&display=swap">
 <style>
-/* VOICE everyday and private: a notebook you trust, calm, nothing loud
-   IDEA a hand-drawn mind map on a white notebook page: felt-tip branches, a yellow highlighter for what you look for
-   PICTURE the live map: you in the centre, one tapered coloured branch per subject, a bead per note, the chosen branch's notes on a tag card
-   COLOUR white paper, near-black ink, one felt-tip colour per branch, highlighter yellow for search hits
-   TYPE Kalam (marker lettering) for the map and headings + Figtree for notes and controls
-   LAYOUT laptop: search bar on top, map left, notes panel right; 820px and below: map then panel; phone: title, bar, map, panel */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#14161b);--ink:light-dark(#17181c,#ecebe6);--mute:light-dark(#5b5e66,#a5a8af);--line:light-dark(#e2e2e5,#2e3139);--card:light-dark(#f6f6f4,#1c1f26);--hl:light-dark(#ffe14d,#f5d02e);--warn:light-dark(#b3261e,#ff8a80)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* VOICE private and exact: a working document from a small design studio, calm, nothing loud
+   IDEA the memory map set like a printed carte: ivory paper with a light grain, charcoal ink, one red
+   PICTURE the live map: a red disc for you in the centre, one tapered ink branch per subject, a bead per note, a small colour dot at each tip; the chosen branch and what you look for turn red
+   COLOUR ivory paper, charcoal ink, warm greys for rules and small text, a single red (centre, main action, selection, search hits); each branch keeps its own colour as a dot
+   TYPE Space Grotesk (titles, map, buttons) + Inter (notes, fields) + EB Garamond italic (your name, hints, empty states); the three live in polices/ so the app looks the same without network
+   LAYOUT laptop: title, then the Retrouver / Noter switch and its field, map left, notes right; 820px and below: the map fills what is left of the first screen, the notes follow; phone: the switch takes the full width;
+   folding phone (iPhone Duo): closed, the map fills what is left of the short outer screen; open and lying wide, two equal columns so the fold falls between the map and the notes */
+/* Polices gardées dans ce dossier (licence SIL OFL) : aucune requête ailleurs, rien ne change sans réseau */
+@font-face{font-family:"EB Garamond";font-style:italic;font-weight:400;font-display:block;src:url(polices/EBGaramond-latin-ext-0.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"EB Garamond";font-style:italic;font-weight:400;font-display:block;src:url(polices/EBGaramond-latin-1.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Inter;font-style:normal;font-weight:400 700;font-display:block;src:url(polices/Inter-latin-ext-2.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Inter;font-style:normal;font-weight:400 700;font-display:block;src:url(polices/Inter-latin-3.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:500 700;font-display:block;src:url(polices/SpaceGrotesk-latin-ext-4.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:500 700;font-display:block;src:url(polices/SpaceGrotesk-latin-5.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+:root{color-scheme:light dark;--bg:light-dark(#F8F9F4,#1F1B1C);--paper:light-dark(#FFFFFF,#2A2526);--ton:light-dark(#EAEBE4,#353031);--ink:light-dark(#1F1B1C,#F8F9F4);--mute:light-dark(#6F6A66,#B5B0AB);--line:light-dark(#DFE0D8,#3A3536);--dots:light-dark(#98938F,#7A7470);--red:#E52824;--redd:#C41F1C;--redt:light-dark(#C41F1C,#F66A62);--tint:light-dark(#FBE1DE,#4A2022);--warn:light-dark(#C41F1C,#F66A62);--act:light-dark(#FF8E86,#C41F1C);--gr:.22;--r:6px;
+--ft:"Space Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--fb:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--fe:"EB Garamond",Georgia,"Times New Roman",serif;
+--lens:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E");
+--car:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2398938F' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark;--gr:.3}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--gr:.3}}
 *{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
-button,input,textarea,select{font:inherit;color:inherit}
-[style*="--c"]{--cv:light-dark(var(--c),color-mix(in oklab,var(--c) 50%,#fff))}
-.top{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:14px max(16px,3vw) 4px}
-h1{font:700 clamp(30px,4vw,40px)/1.05 Kalam,cursive;margin:0;letter-spacing:-.01em}
-#sync{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px;white-space:nowrap}
-#sync::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dot,#9a9a9a)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--fb);letter-spacing:-.011em;font-kerning:normal;overflow-x:clip;display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent}
+/* Le grain du papier, par-dessus tout, comme sur un tirage */
+body::after{content:"";position:fixed;top:0;left:0;right:0;height:100vh;height:100lvh;z-index:8;pointer-events:none;background:url(grain.png) 0 0/192px 192px;opacity:var(--gr)}
+::selection{background:var(--red);color:#fff}
+button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit}
+button,select,label,[role=button],.lf{touch-action:manipulation}
+.btn,.chip,.ic,.seg button{transition:background-color .15s,border-color .15s,color .15s,opacity .15s,transform .12s,box-shadow .2s}
+.btn:active,.seg button:active{transform:scale(.96)}
+.chip:active,.ic:active,.br:active .bt{opacity:.5}
+[style*="--c"]{--cv:light-dark(var(--c),color-mix(in oklab,var(--c) 50%,#F8F9F4))}
+.top{display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap;padding:16px max(16px,3vw) 4px}
+h1{font:700 clamp(26px,3.4vw,34px)/1.05 var(--ft);margin:0;letter-spacing:-.035em}
+h1::after{content:".";content:"."/"";color:var(--red)}
+#sync{font-size:13px;color:var(--mute);display:flex;align-items:center;gap:7px;white-space:nowrap}
+#sync::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:light-dark(var(--dot,#98938F),color-mix(in oklab,var(--dot,#98938F) 62%,#fff))}
 .sp{flex:1}
-.btn{min-height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-.btn:hover{border-color:var(--ink)}
-.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.btn.sm{min-height:38px;padding:0 13px;font-size:14px}
-.btn:disabled{opacity:.45;cursor:default}
+.btn{min-height:44px;padding:0 18px;border-radius:var(--r);border:1.5px solid var(--ink);background:transparent;cursor:pointer;font:600 15px/1 var(--ft);letter-spacing:-.01em;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.btn.sm{min-height:38px;padding:0 14px;font-size:14px}
+.btn:disabled{opacity:.45;cursor:default;pointer-events:none}
 .btn[hidden]{display:none}
-:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
-.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;padding:8px max(16px,3vw) 12px}
-.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:24px;padding:3px;gap:2px;flex:none}
-.seg button{min-height:38px;padding:0 15px;border:0;border-radius:20px;background:none;cursor:pointer;font-weight:600;font-size:15px}
+.btn[data-act=delBranch]{color:var(--warn);border-color:color-mix(in oklab,var(--warn) 45%,var(--bg))}
+@media(hover:hover){.btn:hover{background:var(--ink);border-color:var(--ink);color:var(--bg)}.btn.pri:hover{background:var(--redd);border-color:var(--redd);color:#fff;box-shadow:0 12px 26px -12px rgb(229 40 36/.6)}.btn[data-act=delBranch]:hover{background:var(--warn);border-color:var(--warn);color:var(--bg)}.seg button[aria-pressed=false]:hover{background:var(--ton)}.chip:hover span{color:var(--redt)}.ic:hover{text-decoration:underline;text-underline-offset:3px}.lf:hover text{text-decoration:underline}}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;padding:10px max(16px,3vw) 12px}
+/* Retrouver / Noter : deux cases tracées à l'encre, celle en cours est pleine */
+.seg{display:inline-flex;flex:none;border:1.5px solid var(--ink);border-radius:var(--r);padding:2px;gap:2px}
+.seg button{min-height:37px;padding:0 16px;border:0;border-radius:4px;background:none;cursor:pointer;font:600 15px/1 var(--ft);letter-spacing:-.01em}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .fld{flex:1 1 320px;display:flex;gap:8px;flex-wrap:wrap}
 .fld[hidden]{display:none}
-.fld input,.fld textarea,.fld select,.lbl input,.lbl textarea,.lbl select{flex:1 1 220px;min-height:44px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);padding:9px 14px;font-size:16px;width:100%}
+#fFind{flex-wrap:nowrap;position:relative}
+#fFind::before{content:"";position:absolute;left:14px;top:13px;width:18px;height:18px;background:var(--mute);-webkit-mask:var(--lens) center/contain no-repeat;mask:var(--lens) center/contain no-repeat;pointer-events:none}
+.fld input,.fld textarea,.fld select,.lbl input,.lbl textarea,.lbl select{flex:1 1 220px;min-height:44px;border:1.5px solid var(--line);border-radius:var(--r);background:var(--paper);padding:8.5px 14px;font-size:16px;width:100%;-webkit-appearance:none;appearance:none;transition:border-color .2s,box-shadow .2s}
+.fld select,.lbl select{background-image:var(--car);background-repeat:no-repeat;background-position:right 12px center;background-size:16px;padding-right:38px}
+#q{flex:1 1 0;padding-left:42px}
+#q::-webkit-search-decoration{-webkit-appearance:none}
 .fld textarea{resize:vertical;height:44px}
 .fld select{flex:0 1 230px}
-input:focus,textarea:focus,select:focus{border-color:var(--ink);outline:none}
-.wrap{flex:1 1 auto;min-height:480px;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(330px,1fr);border-top:1.5px solid var(--line)}
-.mapbox{position:relative;border-right:1.5px solid var(--line);min-height:440px}
-#map{position:absolute;inset:0 0 30px;width:100%;height:calc(100% - 30px);user-select:none;-webkit-user-select:none}
+input:focus,textarea:focus,select:focus{border-color:var(--red);outline:none;box-shadow:0 0 0 4px rgb(229 40 36/.14)}
+::placeholder{color:var(--mute);opacity:1}
+.wrap{flex:1 1 auto;min-height:480px;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(330px,1fr);border-top:1px solid var(--line)}
+.mapbox{position:relative;border-right:1px solid var(--line);min-height:440px}
+/* Repères d'angle, comme sur une planche avant la coupe */
+.mapbox::before{content:"";position:absolute;inset:10px;pointer-events:none;background:linear-gradient(var(--dots) 0 0) 0 0/14px 1px,linear-gradient(var(--dots) 0 0) 0 0/1px 14px,linear-gradient(var(--dots) 0 0) 100% 0/14px 1px,linear-gradient(var(--dots) 0 0) 100% 0/1px 14px,linear-gradient(var(--dots) 0 0) 0 100%/14px 1px,linear-gradient(var(--dots) 0 0) 0 100%/1px 14px,linear-gradient(var(--dots) 0 0) 100% 100%/14px 1px,linear-gradient(var(--dots) 0 0) 100% 100%/1px 14px;background-repeat:no-repeat}
+#map{position:absolute;inset:0 0 30px;width:100%;height:calc(100% - 30px);user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#map.boot{animation:unfold .8s cubic-bezier(.2,.9,.25,1) both}
+@keyframes unfold{from{opacity:0;transform:scale(.9) rotate(-6deg)}}
 #map text{paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
-.lim{fill:var(--cv);opacity:.92}
+.lim{fill:var(--ink)}
 .br{cursor:pointer;outline:none}
-.br:focus-visible .bt{fill:var(--ink)}
-.br.on .lim{opacity:1}
-.bt{font:700 17px Kalam,cursive;fill:var(--cv)}
-.nar .bt{font-size:14px}
-.bc{font:600 13px Figtree,sans-serif;fill:var(--mute)}
-.tw{stroke:var(--cv);stroke-width:1.6;fill:none;stroke-linecap:round}
-.bd{fill:var(--cv)}
-.bd.hit{fill:var(--hl);stroke:var(--ink);stroke-width:1.4}
-.dim{opacity:.2}
+.fat{fill:none;stroke:transparent;stroke-width:22;pointer-events:stroke}
+.hb{fill:transparent;pointer-events:all}
+.br:focus-visible .hb{stroke:var(--red);stroke-width:3}
+.br.on .lim{fill:var(--red)}
+.tp{fill:var(--cv);stroke:var(--bg);stroke-width:2}
+.bt{font:600 15px var(--ft);letter-spacing:-.01em;fill:var(--ink)}
+.br.on .bt{fill:var(--redt)}
+.nar .bt{font-size:13px}
+.bc{font:500 12px var(--fb);letter-spacing:0;fill:var(--mute)}
+.tw{stroke:var(--ink);stroke-width:1.2;fill:none;stroke-linecap:round;opacity:.5}
+.bd{fill:var(--ink)}
+.bd.hit{fill:var(--red);stroke:var(--bg);stroke-width:1.6}
+.dim{opacity:.28}
 .ctr{cursor:pointer}
-.ctr .c1{fill:var(--bg);stroke:var(--ink);stroke-width:3}
-.ctr .c2{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:.45}
-.ctr text{font:700 26px Kalam,cursive;fill:var(--ink)}
-.nar .ctr text{font-size:20px}
-.tag .card{fill:var(--bg);stroke:var(--cv);stroke-width:2}
-.tag .cn{stroke:var(--cv);stroke-width:1.5;stroke-dasharray:3 4;fill:none}
-#map .tag text{font:600 13px Figtree,sans-serif;fill:var(--ink);stroke-width:0}
+.ctr .c1{fill:var(--red)}
+.ctr .c2{fill:none;stroke:var(--ink);stroke-width:1.2;opacity:.5}
+#map .ctr text{font:700 20px var(--ft);letter-spacing:-.02em;fill:#fff;stroke:none}
+#map.nar .ctr text{font-size:15px}
+.ctr:focus-visible{outline:none}
+.ctr:focus-visible .c2{stroke:var(--red);stroke-width:3;opacity:1}
+.tag .card{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+.tag .cn{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:2 4;fill:none;opacity:.6}
+#map .tag text{font:500 13px var(--fb);letter-spacing:0;fill:var(--ink);stroke-width:0}
 #map .tag text.mu{fill:var(--mute)}
 .lf{cursor:pointer}
-.lf:hover text{text-decoration:underline}
-.tag.new{animation:pop .35s ease-out}
-@keyframes pop{from{opacity:0;transform:translateY(6px)}}
-.lock{fill:none;stroke:var(--cv);stroke-width:2}
-.mapnote{position:absolute;left:12px;bottom:5px;font-size:13px;color:var(--mute);background:var(--bg);padding:2px 6px;border-radius:6px}
-#panel{overflow-y:auto;padding:18px max(16px,2.2vw) 48px}
-.ph{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px}
-.ph h2{font:700 32px/1.05 Kalam,cursive;margin:0;color:var(--cv,var(--ink))}
-.ph .acts{display:flex;gap:6px;flex-wrap:wrap}
+.tag.new{animation:pop .35s cubic-bezier(.2,.9,.25,1)}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}}
+.lock{fill:none;stroke:var(--ink);stroke-width:2}
+.mapnote{position:absolute;left:30px;right:30px;bottom:6px;text-align:center;font:italic 400 16px/1.2 var(--fe);letter-spacing:0;color:var(--mute)}
+#panel{overflow-y:auto;padding:22px max(16px,2.2vw) 48px}
+.ph{display:flex;gap:10px 12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:18px}
+.ph>div:first-child{flex:1 1 200px}
+.ph h2{font:700 30px/1.05 var(--ft);letter-spacing:-.03em;margin:0;overflow-wrap:anywhere;text-wrap:balance}
+/* Le filet de la maison sous chaque titre ; dans une branche, il prend sa couleur */
+.ph h2::after{content:"";display:block;width:44px;height:4px;margin-top:12px;background:var(--cv,var(--red))}
+.ph .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .sub{margin:4px 0 0;color:var(--mute);font-size:14px}
-.h3{font:700 15px Figtree,sans-serif;margin:22px 0 8px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{min-height:40px;display:inline-flex;align-items:center;gap:8px;padding:0 13px;border-radius:20px;border:1.5px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600;font-size:15px}
-.chip:hover{border-color:var(--cv)}
-.chip i{width:10px;height:10px;border-radius:50%;background:var(--cv)}
-.chip b{font-weight:400;color:var(--mute);font-size:13px}
-.note{background:color-mix(in oklab,var(--cv,#888) 8%,var(--bg));border:1px solid color-mix(in oklab,var(--cv,#888) 22%,var(--bg));border-radius:14px;padding:14px 16px 10px;margin:0 0 10px}
-.note h3{margin:0 0 4px;font-size:17px;line-height:1.3}
-.note .body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px}
-.note .body a{color:inherit;font-weight:600;text-underline-offset:3px}
-.note footer{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;align-items:center;margin-top:8px;font-size:13px;color:var(--mute)}
-.note .acts{display:flex;gap:2px;flex-wrap:wrap}
-.ic{min-height:36px;padding:0 9px;border:0;border-radius:8px;background:none;cursor:pointer;font-size:14px;color:var(--mute);font-weight:600}
-.ic:hover{background:color-mix(in oklab,var(--ink) 8%,transparent);color:var(--ink)}
-.tagb{border:0;background:none;padding:0;margin:0 0 4px;font:700 15px Kalam,cursive;color:var(--cv);cursor:pointer}
-.flash{box-shadow:0 0 0 3px var(--hl)}
-mark{background:var(--hl);color:#17181c;border-radius:3px;padding:0 1px}
-.lbl{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:14px;margin:0 0 12px}
+.ph .sub{margin:10px 0 0;font-variant-numeric:tabular-nums}
+/* L'aperçu s'ouvre sur ton nom, en signature */
+.me h2{font:italic 400 50px/.95 var(--fe);letter-spacing:-.01em;color:var(--red);padding:2px 0 4px}
+.me h2::after{display:none}
+.h3{display:flex;align-items:center;gap:8px;font:600 12px/1.2 var(--ft);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:30px 0 10px}
+.h3::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--red)}
+/* Les branches en sommaire : nom, points de conduite, nombre de notes */
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 24px}
+.chip{display:flex;align-items:baseline;gap:8px;padding:11px 0;border:0;background:none;cursor:pointer;font:600 15px/18px var(--ft);letter-spacing:-.01em;text-align:left}
+.chip i{flex:none;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--cv)}
+.chip span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip::after{content:"";order:1;flex:1 1 10px;border-bottom:1.5px dotted var(--dots);transform:translateY(-.22em)}
+.chip b{order:2;flex:none;font:500 13px/18px var(--fb);letter-spacing:0;color:var(--mute);font-variant-numeric:tabular-nums}
+/* Une note = un article de carte entre deux filets : titre, texte, puis d'où elle vient et quand */
+.note{position:relative;padding:14px 0 8px;border-top:1px solid var(--line);transition:background-color .5s,box-shadow .5s}
+.note:last-of-type{border-bottom:1px solid var(--line)}
+.note h3{margin:0 0 4px;font:600 17px/1.3 var(--ft);letter-spacing:-.015em;overflow-wrap:anywhere}
+.note .body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.55}
+.note .body a{color:var(--redt);font-weight:600;text-decoration-thickness:1.5px;text-underline-offset:3px}
+.note footer{display:flex;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:13px;color:var(--mute)}
+.note footer>span:first-child{flex:1 0 100%}
+.note footer>.ic{margin-left:-9px}
+.note .acts{flex:1 1 auto;display:flex;gap:2px;flex-wrap:wrap;margin:0 -9px}
+.ic{min-height:36px;padding:0 9px;border:0;border-radius:var(--r);background:none;cursor:pointer;font:600 14px var(--ft);letter-spacing:-.005em;color:var(--ink)}
+.ic[data-act^=del]{color:var(--warn);margin-left:auto}
+.tagb{border:0;background:none;padding:0;margin:0 0 4px;font:600 11px/1 var(--ft);letter-spacing:.1em;text-transform:uppercase;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:30px}
+.tagb::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--cv)}
+.flash{background:var(--tint);box-shadow:-16px 0 0 var(--tint),16px 0 0 var(--tint)}
+.flash footer{color:var(--ink)}
+mark{background:var(--tint);color:var(--ink);border-radius:2px;padding:0 1px;box-shadow:inset 0 -2px 0 var(--red)}
+.lbl{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px;margin:0 0 14px}
 .lbl input,.lbl select{flex:0 0 auto}
-.lbl textarea{resize:vertical;font-family:inherit;line-height:1.5}
+.lbl input,.lbl select,.lbl textarea{font-weight:400}
+.lbl textarea{flex:0 0 auto;resize:vertical;font-family:inherit;line-height:1.5}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pw{display:flex;gap:6px}
 .pw input{flex:1}
-.sws{display:flex;flex-wrap:wrap;gap:8px;border:0;padding:0;margin:0 0 14px}
+.sws{display:flex;flex-wrap:wrap;gap:10px;border:0;padding:0;margin:0 0 16px}
 .swl{position:relative;cursor:pointer}
 .swl input{position:absolute;opacity:0}
-.swl span{display:block;width:34px;height:34px;border-radius:50%;background:var(--cv);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--line)}
-.swl input:checked+span{box-shadow:0 0 0 3px var(--ink)}
-.swl input:focus-visible+span{outline:3px solid var(--hl)}
+.swl span{display:block;width:34px;height:34px;border-radius:50%;background:var(--cv);border:3px solid var(--bg);box-shadow:0 0 0 1.5px var(--line);transition:box-shadow .15s,transform .15s}
+.swl input:checked+span{box-shadow:0 0 0 2.5px var(--ink);transform:scale(1.06)}
+.swl input:focus-visible+span{outline:3px solid var(--red);outline-offset:3px}
 .warn{color:var(--warn);font-size:14px}
-.hint{color:var(--mute);font-size:14px;margin-top:22px}
-.empty{color:var(--mute)}
-.ai{border:1.5px solid var(--ink);border-radius:14px;padding:12px 16px;margin:0 0 14px}
-.ai p{margin:0 0 6px;white-space:pre-wrap}
-.ai small{color:var(--mute)}
-.sec dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:6px 0 0;align-items:center}
-.sec dt{font-size:13px;color:var(--mute)}
-.sec dd{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
-.sec code{font:15px ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
-.locked{list-style:none;padding:0;margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px}
-.locked li{border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:15px}
-#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;display:flex;gap:12px;align-items:center;max-width:min(92vw,520px);z-index:9;font-size:15px}
+.hint{font:italic 400 18px/1.4 var(--fe);letter-spacing:0;color:var(--mute);margin-top:28px;max-width:34em;text-wrap:pretty}
+.empty{font:italic 400 19px/1.4 var(--fe);letter-spacing:0;color:var(--mute);text-wrap:pretty}
+.ai,.inst{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--red);border-radius:var(--r);padding:12px 16px 14px;margin:0 0 16px}
+.ai::before{content:"Claude";display:block;font:italic 400 22px/1.2 var(--fe);letter-spacing:0;color:var(--redt);margin-bottom:4px}
+.ai p{margin:0 0 8px;white-space:pre-wrap}
+.ai small{color:var(--mute);font-size:13px}
+.ai .ic{text-decoration:underline;text-decoration-color:var(--dots);text-underline-offset:3px}
+.inst p{margin:0}
+.inst .row{margin-top:12px}
+.sec dl{margin:0}
+.sec dt{font:600 11px/1.2 var(--ft);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin-top:10px}
+.sec dd{margin:0;display:flex;align-items:center;gap:4px;min-height:36px}
+.sec dd>code,.sec dd>span{flex:1 1 auto;overflow-wrap:anywhere}
+.sec dd .ic{flex:none}
+.sec code{font:15px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0}
+.locked{list-style:none;padding:0;margin:16px 0 0;display:flex;flex-wrap:wrap;gap:8px}
+.locked li{border:1px solid var(--line);border-radius:var(--r);padding:6px 12px;font-size:15px}
+#toast{position:fixed;left:16px;right:16px;bottom:18px;margin:0 auto;width:fit-content;background:var(--ink);color:var(--bg);border-radius:var(--r);padding:10px 16px;display:flex;gap:14px;align-items:center;max-width:min(calc(100vw - 32px),520px);z-index:9;font-size:15px;box-shadow:0 18px 40px -16px rgb(0 0 0/.5);animation:toast .25s cubic-bezier(.2,.8,.2,1)}
+@keyframes toast{from{opacity:0;transform:translateY(10px)}}
 #toast[hidden]{display:none}
-#toast button{background:none;border:0;color:var(--hl);font-weight:800;cursor:pointer;min-height:36px}
-dialog{max-height:92svh;overflow:auto;border:1.5px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:20px;width:min(560px,92vw)}
-dialog::backdrop{background:rgb(0 0 0/.35)}
-dialog textarea{width:100%;min-height:150px;border:1.5px solid var(--line);border-radius:10px;padding:10px;font:13px ui-monospace,Menlo,monospace;background:var(--bg)}
-dialog h2{margin:0 0 10px;font:700 26px Kalam,cursive}
+#toast button{flex:none;background:none;border:0;color:var(--act);font:700 14px var(--ft);cursor:pointer;min-height:36px}
+dialog{max-height:92svh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:22px;width:min(560px,92vw);box-shadow:0 30px 70px -20px rgb(0 0 0/.45)}
+dialog[open]{animation:dlg .25s cubic-bezier(.2,.8,.2,1)}
+@keyframes dlg{from{opacity:0;transform:translateY(12px) scale(.98)}}
+dialog::backdrop{background:rgb(31 27 28/.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+dialog textarea{width:100%;min-height:150px;border:1.5px solid var(--line);border-radius:var(--r);padding:10px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0;background:var(--paper)}
+dialog h2{margin:0 0 12px;font:700 24px/1.1 var(--ft);letter-spacing:-.03em}
+dialog h2::after{content:"";display:block;width:40px;height:4px;margin-top:10px;background:var(--red)}
+dialog p{margin:0 0 10px}
+dialog input[type=file]{display:block;flex:none;width:100%;max-width:100%;min-height:44px;font-size:16px;margin:4px 0 10px;padding:0;border:0;background:none;color:var(--mute)}
+dialog input[type=file]::file-selector-button{min-height:44px;margin-right:12px;padding:0 16px;border-radius:var(--r);border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:600 15px var(--ft);cursor:pointer}
 .noai .ai-only{display:none}
 .vide .mapbox{display:none}
-.inst{border:1.5px solid var(--line);border-radius:12px;background:var(--card);padding:12px 14px;margin:0 0 14px}.inst p{margin:0}.inst .row{margin-top:10px}
-@media(max-width:820px){html,body{height:auto}.cherche .mapbox{display:none}.wrap{display:block}.mapbox{height:min(64svh,540px);min-height:400px;border-right:0;border-bottom:1.5px solid var(--line)}#panel{overflow:visible}}
-@media(max-width:600px){.fld select{flex:1 1 100%}.seg{width:100%}.seg button{flex:1}.top .btn{min-height:38px}}
-@media(prefers-reduced-motion:reduce){.tag.new{animation:none}}
+@media(max-width:820px){html,body{height:auto}.cherche .mapbox{display:none}.wrap{display:block}.mapbox{height:440px;height:clamp(300px,calc(100svh - var(--toph,200px)),540px);min-height:0;border-right:0;border-bottom:1px solid var(--line)}#panel{overflow:visible;padding-bottom:72px}}
+@media(max-width:560px){.top{padding:12px 16px 0;gap:0 10px}h1{font-size:clamp(22px,6.6vw,26px);flex:1 1 auto}.sp{display:none}#sync{order:9;flex:1 0 100%;white-space:normal}.bar{padding:8px 16px 12px;gap:8px}.seg{width:100%}.seg button{flex:1}.fld textarea{flex:1 1 100%}.fld select{flex:1 1 0}.fld .btn{padding:0 14px}#panel{padding:18px 16px 72px}.ph h2{font-size:27px}.me h2{font-size:46px}}
+@media(max-width:350px){h1{font-size:20px}.top .btn{padding:0 10px}}
+@media(min-width:821px) and (max-height:680px){.top{padding-top:8px;padding-bottom:2px}h1{font-size:28px}.bar{padding-top:6px;padding-bottom:10px}.wrap{min-height:380px}.mapbox{min-height:0}}
+@media(min-width:821px) and (max-width:1100px) and (pointer:coarse){.wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(pointer:coarse){.btn.sm,.top .btn,#toast button{min-height:44px}.ic{min-height:44px;padding:0 12px}.note .acts{margin:0 -12px}.note footer>.ic{margin-left:-12px}.tagb{min-height:44px}.swl span{width:40px;height:40px}dialog textarea{font-size:16px}.chip{padding:13px 0}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body class="noai">
@@ -176,17 +245,20 @@ dialog h2{margin:0 0 10px;font:700 26px Kalam,cursive}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PAL=['#C8341E','#B35400','#8A6A00','#5B7A1A','#2E7D32','#00796B','#1F5FBF','#4338CA','#8E24AA','#C2185B','#795548','#455A64','#027A96'];
-const VAULT='__coffre',VCOL='#2B2D33',LS='carte-memoire-v1',ITER=600000,LOCK_MS=5*60e3;
+const VAULT='__coffre',VCOL='#1F1B1C',LS='carte-memoire-v1',ITER=600000,LOCK_MS=5*60e3;
 const BASE=['Identité','Proches','Logement','Travail','Argent & admin','Sport & santé','Tech & maison','Voyages','Objectifs','Dates clés'];
 const STOP=new Set('le la les de des du un une et ou a au aux en mon ma mes ton ta tes son sa ses est c est quoi quel quelle quels quelles pour sur dans avec qui que qu comment combien ou j je me moi il elle on nous vous ils elles ce cette ces faut fait suis ai as'.split(' '));
 const S={branches:{},notes:{},secrets:{},cfg:{name:'Moi'},vault:null,sel:null,q:'',ai:null,mode:'find',edit:null,key:null,plain:{},shown:{},denied:false,draft:null,lastSel:undefined};
-let db=null,store='local',sample=null,lockT=0,toastT=0;
+let db=null,store='local',sample=null,lockT=0,toastT=0,booted=0;
 const svg=$('#map'),panel=$('#panel');
 const col=c=>/^#[0-9a-f]{6}$/i.test(c||'')?c:'#455A64';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const fmt=t=>t?new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'short',year:'numeric'}):'';
-const fit=(s,px,cw)=>{s=String(s||'');const m=Math.max(3,Math.floor(px/cw));return s.length>m?s.slice(0,m-1)+'…':s};
+/* Largeur réelle d'un texte dans la police affichée (celle de secours tant que l'autre n'est pas arrivée) : sert à placer et à couper les noms de la carte */
+const MC=document.createElement('canvas').getContext('2d'),CS=getComputedStyle(document.documentElement),FT=CS.getPropertyValue('--ft').trim()||'sans-serif',FB=CS.getPropertyValue('--fb').trim()||'sans-serif';
+const mw=(s,f,ls)=>{MC.font=f;return MC.measureText(s).width+(ls||0)*s.length};
+const fit=(s,px,f,ls)=>{s=String(s||'');if(mw(s,f,ls)<=px)return s;let m=s.length;while(m>2&&mw(s.slice(0,m-1).trimEnd()+'…',f,ls)>px)m--;return s.slice(0,m-1).trimEnd()+'…'};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 function setSync(k){const m={wait:['Connexion…','#9a9a9a'],db:['Enregistré en ligne','#2E7D32'],local:[S.at?'Copie du '+String(S.at).slice(0,16):'Sur ce téléphone','#2E7D32'],slow:['Réseau lent : peut-être pas à jour','#B35400'],err:['Erreur d\'enregistrement','#B3261E'],ro:['Lecture seule','#9a9a9a']}[k];const el=$('#sync');el.textContent=m[0];el.style.setProperty('--dot',m[1])}
@@ -214,21 +286,22 @@ function rich(t){return String(t||'').split(/(https:\/\/[^\s<>"']*[^\s<>"'.,;:!?
 
 function draw(){
   const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
-  const B=branchList(),n=B.length,cx=W/2,cy=H/2,nar=W<560,fs=nar?14:17,cw=fs*.54;
+  const B=branchList(),n=B.length,cx=W/2,cy=H/2,nar=W<560||H<300,fs=nar?13:15,fN=`600 ${fs}px ${FT}`,lN=-.01*fs,fC=`500 12px ${FB}`;
   svg.classList.toggle('nar',nar);
-  const longest=Math.min(15,Math.max(...B.map(b=>b.name.length)))*cw+(nar?26:34);
+  const longest=Math.min(fs*8.7,Math.max(0,...B.map(b=>mw(b.name,fN,lN))))+(nar?26:34);
   const rx=Math.max(64,W/2-12-longest),ry=Math.max(90,H/2-(nar?36:46)),R0=nar?30:44;
+  const zone=Math.min(.25,Math.sin(1.6*Math.PI/Math.max(n,2)));
   const hits=new Set(S.q.trim()?search().map(r=>r.key):[]),SEL=S.q.trim()?null:S.sel;
-  let limbs='',twigs='',labs='',tag='',pos=null;
+  let limbs='',twigs='',tag='',pos=null;const LB=[];
   B.forEach((b,i)=>{
     const a=-Math.PI/2+i*2*Math.PI/n,co=Math.cos(a),si=Math.sin(a);
     const x=cx+rx*co,y=cy+ry*si,x0=cx+R0*.85*co,y0=cy+R0*.85*si;
     const L=Math.hypot(x-x0,y-y0)||1,nx=-(y-y0)/L,ny=(x-x0)/L,bend=(i%2?1:-1)*L*.13;
-    const qx=(x0+x)/2+nx*bend,qy=(y0+y)/2+ny*bend,w0=nar?5:7,w1=1.3,wm=(w0+w1)/2;
+    const qx=(x0+x)/2+nx*bend,qy=(y0+y)/2+ny*bend,w0=nar?3.6:4.8,w1=1,wm=(w0+w1)/2;
     const p=(px,py,w,s)=>(px+s*nx*w).toFixed(1)+','+(py+s*ny*w).toFixed(1);
     const d=`M${p(x0,y0,w0,1)} Q${p(qx,qy,wm,1)} ${p(x,y,w1,1)} L${p(x,y,w1,-1)} Q${p(qx,qy,wm,-1)} ${p(x0,y0,w0,-1)}Z`;
     const ns=notesOf(b.id),sel=SEL===b.id,dim=SEL&&!sel?' dim':'',st=`style="--c:${b.color}"`;
-    limbs+=`<g class="br${dim}${sel?' on':''}" ${st} data-b="${b.id}"><path class="lim" d="${d}"/></g>`;
+    limbs+=`<g class="br${dim}${sel?' on':''}" ${st} data-b="${b.id}"><path class="fat" d="M${x0.toFixed(1)},${y0.toFixed(1)}Q${qx.toFixed(1)},${qy.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}"/><path class="lim" d="${d}"/>${b.vault?'':`<circle class="tp" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${nar?3.2:3.8}"/>`}</g>`;
     const m=Math.min(ns.length,18);
     for(let j=0;j<m;j++){
       const t=.32+.62*(j+.5)/m,u=1-t,px=u*u*x0+2*u*t*qx+t*t*x,py=u*u*y0+2*u*t*qy+t*t*y;
@@ -237,12 +310,17 @@ function draw(){
       twigs+=`<g class="lf${dim}" ${st} data-n="${esc(ns[j].key)}"><path class="tw" d="M${px.toFixed(1)},${py.toFixed(1)}L${ex.toFixed(1)},${ey.toFixed(1)}"/><circle class="bd${h?' hit':''}" cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="${h?5.5:2.8}"/></g>`;
     }
     let anc='middle',lx=x,ly=y;
-    if(co>.25){anc='start';lx=x+(b.vault?20:8);ly=y+5}else if(co<-.25){anc='end';lx=x-(b.vault?20:8);ly=y+5}else ly=si<0?y-12:y+24;
+    if(co>zone){anc='start';lx=x+(b.vault?20:8);ly=y+5}else if(co<-zone){anc='end';lx=x-(b.vault?20:8);ly=y+5}else{ly=si<0?y-12:y+24;if(co>.03){anc='start';lx=Math.max(cx+9,x-10)}else if(co<-.03){anc='end';lx=Math.min(cx-9,x+10)}}
     const avail=anc==='middle'?W-24:anc==='start'?W-8-lx:lx-8,cnt=ns.length;
     const hc=[...hits].filter(k=>ns.some(z=>z.key===k)).length;
-    labs+=`<g class="br${dim}${sel?' on':''}" ${st} data-b="${b.id}" role="button" tabindex="0" aria-label="${esc(b.name)}, ${cnt} notes">${b.vault?`<g class="lock" transform="translate(${(x-6).toFixed(1)},${(y-8).toFixed(1)})"><rect x="0" y="6" width="12" height="9" rx="2"/><path d="M2.5 6V4a3.5 3.5 0 0 1 7 0v2"/></g>`:''}<text class="bt" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}">${esc(fit(b.name,avail-(cnt>9?24:16),cw))}<tspan class="bc" dx="5">${hc?hc+'/':''}${cnt}</tspan></text></g>`;
+    const cwd=mw((hc?hc+'/':'')+cnt,fC),lab=fit(b.name,avail-cwd-9,fN,lN),tw=mw(lab,fN,lN)+5+cwd;
+    const hx=anc==='start'?lx-(b.vault?30:9):anc==='end'?lx-tw-9:lx-tw/2-9,hw=tw+18+(b.vault&&anc!=='middle'?21:0);
+    LB.push({hx,hw,cy:ly-5,top:ly-27,bot:ly+17,h:(t,u)=>`<g class="br${dim}${sel?' on':''}" ${st} data-b="${b.id}" role="button" tabindex="0" aria-label="${esc(b.name)}, ${cnt} notes"><rect class="hb" x="${hx.toFixed(1)}" y="${t.toFixed(1)}" width="${hw.toFixed(1)}" height="${(u-t).toFixed(1)}" rx="8"/>${b.vault?`<g class="lock" transform="translate(${(x-6).toFixed(1)},${(y-8).toFixed(1)})"><rect x="0" y="6" width="12" height="9" rx="2"/><path d="M2.5 6V4a3.5 3.5 0 0 1 7 0v2"/></g>`:''}<text class="bt" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anc}">${esc(lab)}<tspan class="bc" dx="5">${hc?hc+'/':''}${cnt}</tspan></text></g>`});
     if(sel)pos={x,y,lx,ly,anc,ns,b};
   });
+  /* Zone tactile de chaque nom : 44 px de haut, rognée seulement là où elle mordrait sur celle d'un voisin */
+  for(let i=0;i<LB.length;i++)for(let j=i+1;j<LB.length;j++){const a=LB[i],c=LB[j];if(a.cy!==c.cy&&a.hx<c.hx+c.hw&&c.hx<a.hx+a.hw&&a.top<c.bot&&c.top<a.bot){const m=(a.cy+c.cy)/2,u=a.cy<c.cy?a:c,d=u===a?c:a;u.bot=Math.min(u.bot,m);d.top=Math.max(d.top,m)}}
+  const labs=LB.map(l=>l.h(Math.min(l.top,l.cy-11),Math.max(l.bot,l.cy+11))).join('');
   if(pos){
     const lines=pos.ns.slice(0,10),extra=pos.ns.length-lines.length,lh=24,pad=10,bw=Math.min(nar?210:260,W-24);
     const rows=Math.max(1,lines.length+(extra>0?1:0)),bh=pad*2+rows*lh-4;
@@ -250,14 +328,14 @@ function draw(){
     let by=pos.y<cy?pos.ly+16:pos.ly-26-bh;by=clamp(by,8,H-8-bh);
     const ex=clamp(pos.x,bx,bx+bw),ey=clamp(pos.y,by,by+bh);
     let r='';
-    lines.forEach((z,k)=>{const yy=by+pad+k*lh+14;r+=`<g class="lf" data-n="${esc(z.key)}"><circle class="bd${hits.has(z.key)?' hit':''}" cx="${bx+pad+4}" cy="${yy-4}" r="3.5"/><text x="${bx+pad+15}" y="${yy}">${esc(fit(z.title,bw-pad*2-18,7.1))}</text></g>`});
+    lines.forEach((z,k)=>{const yy=by+pad+k*lh+14;r+=`<g class="lf" data-n="${esc(z.key)}"><circle class="bd${hits.has(z.key)?' hit':''}" cx="${bx+pad+4}" cy="${yy-4}" r="3.5"/><text x="${bx+pad+15}" y="${yy}">${esc(fit(z.title,bw-pad*2-18,'500 13px '+FB))}</text></g>`});
     if(extra>0)r+=`<text class="mu" x="${bx+pad+15}" y="${by+pad+lines.length*lh+14}">+ ${extra} autres dans le panneau</text>`;
     if(!lines.length)r+=`<text class="mu" x="${bx+pad}" y="${by+pad+14}">${pos.b.vault?'Coffre vide':'Aucune note pour l\'instant'}</text>`;
-    tag=`<g class="tag${S.lastSel!==SEL?' new':''}" style="--c:${pos.b.color}"><path class="cn" d="M${pos.x.toFixed(1)},${pos.y.toFixed(1)}L${ex.toFixed(1)},${ey.toFixed(1)}"/><rect class="card" x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="10"/>${r}</g>`;
+    tag=`<g class="tag${S.lastSel!==SEL?' new':''}" style="--c:${pos.b.color}"><path class="cn" d="M${pos.x.toFixed(1)},${pos.y.toFixed(1)}L${ex.toFixed(1)},${ey.toFixed(1)}"/><rect class="card" x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="6"/>${r}</g>`;
   }
   S.lastSel=SEL;
-  const nm=fit(S.cfg.name||'Moi',R0*2-8,nar?10:13);
-  svg.innerHTML=limbs+twigs+`<g class="ctr" data-c="1" role="button" tabindex="0" aria-label="Retour à l'aperçu"><circle class="c2" cx="${cx+2}" cy="${cy-2}" r="${R0+4}"/><circle class="c1" cx="${cx}" cy="${cy}" r="${R0}"/><text x="${cx}" y="${cy+(nar?7:9)}" text-anchor="middle">${esc(nm)}</text></g>`+labs+tag;
+  const nm=fit(S.cfg.name||'Moi',R0*2-10,`700 ${nar?15:20}px ${FT}`,nar?-.3:-.4);
+  svg.innerHTML=limbs+twigs+`<g class="ctr" data-c="1" role="button" tabindex="0" aria-label="Retour à l'aperçu"><circle class="c2" cx="${cx+2}" cy="${cy-2}" r="${R0+4}"/><circle class="c1" cx="${cx}" cy="${cy}" r="${R0}"/><text x="${cx}" y="${cy+(nar?5.4:7.2)}" text-anchor="middle">${esc(nm)}</text></g>`+labs+tag;
 }
 
 function card(id,n,chip){
@@ -278,8 +356,8 @@ function installHint(){
 function homeView(){
   const nb=Object.keys(S.branches).length,ns=Object.entries(S.notes),last=Math.max(0,...ns.map(([,n])=>+n.updated||0));
   const recent=ns.sort((a,b)=>(+b[1].updated||0)-(+a[1].updated||0)).slice(0,5);
-  const chips=branchList().map(b=>`<button class="chip" type="button" style="--c:${b.color}" data-b="${b.id}"><i></i>${esc(b.name)}<b>${notesOf(b.id).length}</b></button>`).join('');
-  return `<div class="ph"><div><h2>${esc(S.cfg.name||'Moi')}</h2><p class="sub">${ns.length} notes · ${nb} branches${last?' · dernière modif le '+fmt(last):''}</p></div><div class="acts"><button class="btn sm" type="button" data-act="newBranch">+ Branche</button></div></div>`
+  const chips=branchList().map(b=>`<button class="chip" type="button" style="--c:${b.color}" data-b="${b.id}"><i></i><span>${esc(b.name)}</span><b>${notesOf(b.id).length}</b></button>`).join('');
+  return `<div class="ph me"><div><h2>${esc(S.cfg.name||'Moi')}</h2><p class="sub">${ns.length} notes · ${nb} branches${last?' · dernière modif le '+fmt(last):''}</p></div><div class="acts"><button class="btn sm" type="button" data-act="newBranch">+ Branche</button></div></div>`
   +(nb?`<div class="chips">${chips}</div>`:`${installHint()}<p>Cette app garde une copie de ta carte sur ton téléphone. Elle marche sans réseau et sans Claude.</p><div class="row"><button class="btn${installed()||!IOS?' pri':''}" type="button" data-act="update">Importer ma carte</button></div>`)
   +(recent.length?`<h3 class="h3">Modifiées récemment</h3>`+recent.map(([id,n])=>card(id,n,true)).join(''):'')
   +`<label class="lbl" style="margin-top:22px">Nom au centre de la carte<input id="cname" maxlength="20" value="${esc(S.cfg.name||'Moi')}"></label>`
@@ -325,6 +403,7 @@ function render(force){
   document.body.classList.toggle('vide',!Object.keys(S.branches).length&&!Object.keys(S.notes).length);
   document.body.classList.toggle('cherche',!!S.q.trim());
   draw();syncSelect();
+  if(!booted&&Object.keys(S.branches).length){booted=1;svg.classList.add('boot')}
   const a=document.activeElement;
   if(force||!(panel.contains(a)&&a.matches('input,textarea,select')))renderPanel();
   if(S.sel!==S.lastSel){const go=S.sel&&S.lastSel!==undefined&&matchMedia('(max-width:820px)').matches;S.lastSel=S.sel;if(go)panel.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'})}
@@ -451,7 +530,7 @@ const fresh=()=>{const t=S.atMs||0,nb=new Set(S.baseB||[]);
 $('#backupBtn').onclick=()=>{
   const f=fresh(),s=f.n>1?'s':'';
   const out=JSON.stringify({app:'carte-memoire',v:1,from:'telephone',date:new Date().toLocaleString('fr-FR'),cfg:S.cfg,vault:S.vault,branches:f.branches,notes:f.notes,secrets:f.secrets});
-  const d=dialog(`<h2>Mettre à jour</h2><p>1. Dans l'app Claude, ouvre ta carte. En bas de l'accueil, dans Réglages, touche <b>Sauvegarder ou restaurer ma carte</b>, puis <b>Copier la sauvegarde</b>.<br>2. Reviens ici, colle-la et touche <b>Remplacer ma copie</b>.</p><textarea id="bIn" style="min-height:96px" placeholder='{"app":"carte-memoire", …}'></textarea><div class="row" style="margin:10px 0 4px"><button class="btn" type="button" id="bPaste">Coller</button><button class="btn pri" type="button" id="bImp">Remplacer ma copie</button></div><label class="lbl" style="margin-top:10px">Ou choisis un fichier de sauvegarde<input id="bFile" type="file" style="flex:none;min-height:0;padding:8px" accept=".json,.txt,application/json,text/plain"></label><h3 class="h3">Ce que tu as noté sur ce téléphone</h3>${f.n?`<p>${f.n} élément${s} ajouté${s} ou modifié${s} ici depuis la dernière copie. Pour les mettre dans ta carte Claude : copie ce texte ; dans la carte, en bas de l'accueil (Réglages), touche « Sauvegarder ou restaurer ma carte », colle-le sous « Restaurer une sauvegarde », puis touche Importer.</p><textarea id="bOut" style="min-height:80px" readonly></textarea><div class="row" style="margin-top:10px"><button class="btn" type="button" id="bCopy">Copier mes ajouts</button></div>`:'<p class="sub">Rien de nouveau ici depuis la dernière copie.</p>'}<div class="row" style="margin-top:18px"><button class="btn" type="button" id="bClose">Fermer</button></div>`);
+  const d=dialog(`<h2>Mettre à jour</h2><p>1. Dans l'app Claude, ouvre ta carte. En bas de l'accueil, dans Réglages, touche <b>Sauvegarder ou restaurer ma carte</b>, puis <b>Copier la sauvegarde</b>.<br>2. Reviens ici, colle-la et touche <b>Remplacer ma copie</b>.</p><textarea id="bIn" style="min-height:96px" placeholder='{"app":"carte-memoire", …}'></textarea><div class="row" style="margin:10px 0 4px"><button class="btn" type="button" id="bPaste">Coller</button><button class="btn pri" type="button" id="bImp">Remplacer ma copie</button></div><label class="lbl" style="margin-top:10px">Ou choisis un fichier de sauvegarde<input id="bFile" type="file" accept=".json,.txt,application/json,text/plain"></label><h3 class="h3">Ce que tu as noté sur ce téléphone</h3>${f.n?`<p>${f.n} élément${s} ajouté${s} ou modifié${s} ici depuis la dernière copie. Pour les mettre dans ta carte Claude : copie ce texte ; dans la carte, en bas de l'accueil (Réglages), touche « Sauvegarder ou restaurer ma carte », colle-le sous « Restaurer une sauvegarde », puis touche Importer.</p><textarea id="bOut" style="min-height:80px" readonly></textarea><div class="row" style="margin-top:10px"><button class="btn" type="button" id="bCopy">Copier mes ajouts</button></div>`:'<p class="sub">Rien de nouveau ici depuis la dernière copie.</p>'}<div class="row" style="margin-top:18px"><button class="btn" type="button" id="bClose">Fermer</button></div>`);
   const close=()=>d.close?d.close():d.removeAttribute('open');
   if(f.n){$('#bOut').value=out;$('#bCopy').onclick=()=>copy(out)}
   $('#bClose').onclick=close;
@@ -467,6 +546,17 @@ $('#backupBtn').onclick=()=>{
     lsSave();setSync('local');render(true);toast(`${nn} note${nn>1?'s':''} à jour sur ce téléphone`)};
 };
 const ro=new ResizeObserver(()=>draw());ro.observe(svg);
+svg.addEventListener('animationend',e=>{if(e.target===svg)svg.classList.remove('boot')});
+/* Les polices arrivent après le premier dessin : on redessine pour que les noms tombent juste */
+if(document.fonts){document.fonts.ready&&document.fonts.ready.then(()=>draw(),()=>{});document.fonts.addEventListener&&document.fonts.addEventListener('loadingdone',()=>draw())}
+/* Sur petit écran, la carte prend ce qui reste du premier écran sous le titre et la barre */
+const topH=()=>document.documentElement.style.setProperty('--toph',Math.round($('.wrap').getBoundingClientRect().top+scrollY)+'px');
+const tro=new ResizeObserver(topH);tro.observe($('.top'));tro.observe($('.bar'));
+/* Les exemples écrits dans les deux champs se raccourcissent pour tenir sur une ligne */
+const pen=document.createElement('canvas').getContext('2d'),phQ=[$('#q').placeholder,'Chercher : passeport, clés, frère…','Chercher…'],phC=[$('#cap').placeholder,'Dis-le comme ça vient : « Passeport rangé dans la boîte bleue »','Dis-le comme ça vient…'];
+const fitPh=(t,L)=>{const cs=getComputedStyle(t),w=t.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-4;if(w<=0||!pen)return;pen.font=`${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;const p=L.find((x,i)=>i===L.length-1||pen.measureText(x).width*1.04<w);if(t.placeholder!==p)t.placeholder=p};
+const phs=()=>{fitPh($('#q'),phQ);fitPh($('#cap'),phC)};
+phs();const pro=new ResizeObserver(phs);pro.observe($('#q'));pro.observe($('#cap'));document.fonts&&document.fonts.ready&&document.fonts.ready.then(phs,()=>{});
 
 function subscribe(){
   let ok=false;const tm=setTimeout(()=>{if(!ok)setSync('slow')},10000);
