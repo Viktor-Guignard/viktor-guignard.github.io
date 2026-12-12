@@ -236,4 +236,6 @@ ferme en plus l'accès par le réseau local.
 - Tant que le téléphone regarde l'écran, macOS affiche l'icône de partage d'écran dans la
   barre des menus. « Arrêter le partage » coupe l'image (écran noir sur le téléphone) mais
   pas le clavier ni la souris ; recharger la page relance la capture. Pour tout couper,
-  arrête le script.
+  arrête le script. Quand la connexion vidéo se ferme (environ 30 s après avoir quitté la
+  page), la capture s'arrête : l'icône disparaît et les vidéos protégées (Netflix…) se
+  lisent de nouveau sur l'écran du Mac.

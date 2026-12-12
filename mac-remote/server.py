@@ -529,6 +529,20 @@ class ScreenSource:
             self.sck.stop()
             self.sck = None
 
+    def _idle(self):
+        if self.sck is not None:
+            self.close()
+            log.info("capture arrêtée : plus personne ne regarde")
+
+    async def idle(self):
+        """Plus personne ne regarde : arrête la capture (la prochaine image la relance).
+
+        Sinon macOS continue d'enregistrer l'écran entre deux connexions, ce qui peut
+        bloquer les vidéos protégées (Netflix…) sur l'écran du Mac lui-même. Passe par
+        le fil de capture pour ne pas croiser une image en cours.
+        """
+        await asyncio.get_running_loop().run_in_executor(self.pool, self._idle)
+
 
 _SCK = {}
 
@@ -1234,10 +1248,11 @@ async def offer(request):
     app = request.app
     params = await request.json()
     state = app["state"]
-    if state.get("pc"):
-        await state["pc"].close()
+    old = state.get("pc")
     pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-    state["pc"] = pc
+    state["pc"] = pc  # avant de fermer l'ancienne : elle n'arrête pas la capture
+    if old:
+        await old.close()
     if hasattr(app["source"], "resume"):
         app["source"].resume()
     sender = pc.addTrack(ScreenTrack(app["source"], app["fps"]))
@@ -1252,6 +1267,10 @@ async def offer(request):
         log.info("WebRTC : %s", pc.connectionState)
         if pc.connectionState in ("failed", "closed"):
             await pc.close()
+            idle = getattr(app["source"], "idle", None)
+            if state.get("pc") is pc and idle:  # dernière connexion : plus de capture
+                state.pop("pc", None)
+                await idle()
 
     await pc.setRemoteDescription(RTCSessionDescription(params["sdp"], params["type"]))
     await pc.setLocalDescription(await pc.createAnswer())
