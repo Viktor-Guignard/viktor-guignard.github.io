@@ -619,14 +619,15 @@ let layout = (navigator.language || '').toLowerCase().startsWith('fr') ? 'AZERTY
 try { layout = localStorage.getItem('layout') || layout; } catch (e) {}
 let symbols = false, caps = false;
 const active = new Set();        // modificateurs armés pour la prochaine touche
+const upper = () => active.has('shift') || caps;
 
 function keyEl(k, cls, w) {
   const d = document.createElement('div');
   d.className = 'key ' + (cls || '');
   d.dataset.k = k;
   if (w) d.style.setProperty('--w', w);
-  // Légendes en capitales comme sur un clavier Apple ; les accentuées restent telles quelles.
-  d.textContent = k.length === 1 ? (symbols ? k : k.toUpperCase()) : LABELS[k];
+  // Comme sur l'iPhone : la légende montre ce qui sera tapé, en capitale sous ⇧ ou ⇪.
+  d.textContent = k.length === 1 ? (upper() ? k.toUpperCase() : k) : LABELS[k];
   if (cls && cls.includes('ent-t')) d.textContent = '';       // légende sur la pièce du bas
   if (WORDS[k]) d.insertAdjacentHTML('beforeend', `<small>${WORDS[k]}</small>`);
   if (active.has(k) || (k === 'sym' && symbols) || (k === 'caps' && caps)) d.classList.add('on');
@@ -662,8 +663,7 @@ function render() {
 function press(k) {
   const mods = [...active];
   const shortcut = mods.some(m => m !== 'shift');
-  const upper = active.has('shift') || caps;
-  if (k.length === 1 && !shortcut) send({ t: 'key', key: upper ? k.toUpperCase() : k, mods: [] });
+  if (k.length === 1 && !shortcut) send({ t: 'key', key: upper() ? k.toUpperCase() : k, mods: [] });
   else send({ t: 'key', key: k, mods });
 }
 let repeat = null;
