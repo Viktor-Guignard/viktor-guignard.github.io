@@ -371,7 +371,7 @@ addEventListener('resize', () => placeCursor());
 /* ---------------------------------------------------- gestes tactiles */
 /* ---------------------------------------------------------- trackpad */
 const pad = $('pad');
-const TAP_MS = 250, TAP_PX = 8, DRAG_MS = 220, SPEED = 1.5;
+const TAP_PX = 8, DRAG_MS = 220, SPEED = 1.5;
 let acc = { dx: 0, dy: 0, sx: 0, sy: 0, pos: null }, flushPending = false;
 
 /* ⌘ ⇧ ⌥ ⌃ tenus sur le clavier d'un ordinateur, joints au message s'il y en a. */
@@ -469,7 +469,8 @@ function screenUp(e) {
   stopHold(sg);
   flush();
   const now = performance.now();
-  const tap = sg.travel < TAP_PX && now - sg.t0 < TAP_MS + 50;
+  // Doigt immobile relevé avant l'appui long : clic, même si la tape a été lente.
+  const tap = sg.travel < TAP_PX && now - sg.t0 < HOLD_MS + 150;
   if (sg.drag) {                             // fin du glisser-déposer
     grab(false);
   } else if (tap && sg.again && sg.max === 1) {  // 2e tape : double-clic (ou triple)
@@ -587,7 +588,7 @@ function padUp(e) {
   if (!fingers.delete(e.pointerId) || fingers.size || !g) return;
   stopHold(g);
   flush();
-  const tap = g.travel < TAP_PX && performance.now() - g.t0 < TAP_MS;
+  const tap = g.travel < TAP_PX && performance.now() - g.t0 < HOLD_MS + 150;   // même lente
   if (g.drag) grab(false);                                  // fin du glisser-déposer
   else if (tap && g.again && g.max === 1) {                 // 2e tape : double-clic
     send({ t: 'down', b: 'left' }); send({ t: 'up', b: 'left' });

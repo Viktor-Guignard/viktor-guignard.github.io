@@ -249,9 +249,9 @@ class QuartzInput:
 
     def _displays(self):
         """[(id, x, y, w, h)] des écrans actifs (hors recopies), principal en premier ;
-        relu au plus une fois par seconde (écran branché ou débranché)."""
+        relu au plus 4 fois par seconde (écran branché ou débranché)."""
         now = time.monotonic()
-        if now - self._displays_t > 1.0:
+        if now - self._displays_t > 0.25:
             Q = self.Q
             err, ids, n = Q.CGGetActiveDisplayList(16, None, None)
             main = Q.CGMainDisplayID()
@@ -264,6 +264,11 @@ class QuartzInput:
             found.sort(key=lambda e: (e[0] != main, e[1], e[2]))
             self._displays_cache, self._displays_t = found or self._displays_cache, now
         return self._displays_cache
+
+    def displays_changed(self):
+        """Écran retaillé, ajouté ou retiré : relire les écrans au prochain événement
+        (sinon les clics suivants seraient placés avec l'ancienne taille)."""
+        self._displays_t = -1.0
 
     def _display_at(self, x, y):
         for e in self._displays():
@@ -1312,6 +1317,8 @@ async def ws_handler(request):
                     keeper = request.app["keeper"]
                     if keeper:
                         await asyncio.to_thread(keeper.fit, data.get("w"), data.get("h"))
+                        if hasattr(inp, "displays_changed"):
+                            inp.displays_changed()
                     elif data.get("w"):
                         log.info("écran demandé : %sx%s points", data.get("w"), data.get("h"))
                     else:
