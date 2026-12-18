@@ -141,8 +141,35 @@ du bord d'un écran le fait passer sur l'écran voisin, et l'image suit.
                    always : toujours, en plus des autres ; off : jamais
 --virtual-size     taille de l'écran virtuel en points, rendu Retina, avant qu'un appareil
                    se connecte (défaut 1746x806, ce que demande un iPhone à l'horizontale)
+--source           auto (défaut) : l'écran du Mac ; si quelqu'un d'autre est devant l'écran,
+                   ta session « à part » ; local : toujours l'écran du Mac ;
+                   session : toujours par le Partage d'écran
 --dry-run          mire + entrées journalisées, pour tester sans Mac
 ```
+
+## Quelqu'un d'autre devant l'écran (changement rapide d'utilisateur)
+
+Si une autre personne ouvre sa session devant le Mac, celle du serveur passe en arrière-plan :
+sa capture se fige, et le clavier et la souris iraient à l'autre personne. Le serveur le voit,
+n'envoie alors plus aucune entrée, et la page le dit.
+
+Pour continuer à voir ta session pendant ce temps, le serveur se connecte au Partage d'écran
+du Mac lui-même (127.0.0.1:5900) avec ton compte et demande ta session « à part » : macOS
+lui donne un écran virtuel, sans toucher à l'écran de l'autre personne. Il faut :
+
+- Réglages Système › Général › Partage › **Partage d'écran** activé, ton compte autorisé ;
+- ton mot de passe de session dans ton Trousseau, tapé par toi (rien ne s'affiche) :
+
+```sh
+security add-generic-password -U -s mac-remote-rfb -a "$USER" -w
+```
+
+Le serveur le relit à chaque connexion et ne l'écrit nulle part. Pour le retirer :
+`security delete-generic-password -s mac-remote-rfb -a "$USER"`.
+
+Pour l'instant, seule l'image passe : le clavier et la souris restent bloqués tant que
+l'autre personne est devant l'écran. `rfb_probe.py` est le script d'essai qui a servi à
+vérifier ce que le Partage d'écran accepte (protocole d'Apple, sans documentation officielle).
 
 ## Sans écran branché (Mac mini)
 

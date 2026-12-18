@@ -581,6 +581,128 @@ class ScreenSource:
         await asyncio.get_running_loop().run_in_executor(self.pool, self._idle)
 
 
+class SessionSource:
+    """La session de l'utilisateur du serveur, prise par le Partage d'écran du Mac (rfb.py).
+
+    Sert quand quelqu'un d'autre est devant l'écran (changement rapide d'utilisateur) : la
+    capture locale est alors figée, mais le Partage d'écran sait ouvrir la session « à part »,
+    sur un écran virtuel, sans toucher à l'écran de l'autre personne.
+
+    `state` dit à la page où on en est : None (pas en service), « wait », « ok », ou la raison
+    de l'échec."""
+
+    def __init__(self, max_width, choice="own"):
+        self.max_width, self.choice = max_width, choice
+        self.user = getpass.getuser()
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.client = None
+        self.retry_at = 0.0
+        self.state = None
+        self._frame, self._serial, self._blank = None, -1, None
+
+    @property
+    def remote(self):
+        return self.state
+
+    def _black(self):
+        if self._blank is None:
+            self._blank = VideoFrame.from_ndarray(
+                np.zeros((720, 1280, 3), np.uint8), format="rgb24").reformat(format="yuv420p")
+        return self._blank
+
+    def _connect(self):
+        import rfb
+        self.retry_at = time.monotonic() + 5
+        password = rfb.keychain_password(self.user)
+        if not password:
+            self.state = "le mot de passe du compte n'est pas dans le Trousseau"
+            return None
+        client = rfb.RFBClient()
+        try:
+            client.connect(self.user, password, self.choice)
+        except (OSError, rfb.RFBError) as e:
+            self.state = str(e) or type(e).__name__
+            if "mot de passe" in self.state:  # ne pas marteler le compte avec un mauvais mot de passe
+                self.retry_at = time.monotonic() + 300
+            log.warning("Partage d'écran : %s", self.state)
+            return None
+        finally:
+            del password
+        log.info("capture : Partage d'écran, session %s (%s), %dx%d",
+                 self.user, client.mode, client.width, client.height)
+        self._serial = -1
+        return client
+
+    def _grab(self):
+        c = self.client
+        if c is not None and c.closed:
+            self.state, self.client, c = c.error or "connexion perdue", None, None
+        if c is None:
+            if time.monotonic() < self.retry_at:
+                time.sleep(0.03)
+                return self._frame or self._black()
+            if self.state is None:
+                self.state = "wait"
+            c = self.client = self._connect()
+            if c is None:
+                return self._black()
+        if c.serial == 0:  # connecté, première image pas encore arrivée
+            time.sleep(0.03)
+            return self._frame or self._black()
+        if c.serial != self._serial:
+            with c.lock:
+                serial = c.serial
+                frame = VideoFrame.from_ndarray(c.fb, format="bgra")
+            w, h = _even_size(frame.width, frame.height, self.max_width)
+            self._frame, self._serial = frame.reformat(width=w, height=h, format="yuv420p"), serial
+            self.state = "ok"
+        return self._frame
+
+    async def frame(self):
+        return await asyncio.get_running_loop().run_in_executor(self.pool, self._grab)
+
+    def resume(self):
+        self.retry_at = 0.0
+
+    def _idle(self):
+        if self.client is not None:
+            self.client.close()
+            self.client = None
+            log.info("Partage d'écran : session refermée, plus personne ne regarde")
+        self.state, self._frame, self.retry_at = None, None, 0.0
+
+    async def idle(self):
+        await asyncio.get_running_loop().run_in_executor(self.pool, self._idle)
+
+
+class AutoSource:
+    """L'écran du Mac tant que la session du serveur est devant l'écran ; sinon cette session
+    « à part », par le Partage d'écran."""
+
+    def __init__(self, local, session):
+        self.local, self.session, self.current = local, session, local
+
+    @property
+    def remote(self):
+        return self.session.state if self.current is self.session else None
+
+    def resume(self):
+        self.local.resume()
+        self.session.resume()
+
+    async def frame(self):
+        src = self.local if console_state()[0] else self.session
+        if src is not self.current:
+            await self.current.idle()
+            self.current = src
+            src.resume()
+        return await src.frame()
+
+    async def idle(self):
+        await self.local.idle()
+        await self.session.idle()
+
+
 _SCK = {}
 
 
@@ -1326,12 +1448,13 @@ async def ws_handler(request):
     log.info("télécommande connectée depuis %s", request.remote)
 
     async def push_cursor():
-        last, console = None, (True, "")
+        last, console = None, (True, "", None)
         while not ws.closed:
-            state = console_state()
+            state = (*console_state(), getattr(request.app["source"], "remote", None))
             if state != console:  # quelqu'un d'autre devant l'écran : la page le dit
                 console = state
-                await ws.send_json({"t": "console", "on": state[0], "user": state[1]})
+                await ws.send_json({"t": "console", "on": state[0], "user": state[1],
+                                    "remote": state[2]})
             try:
                 pos = inp.cursor()
             except Exception:  # noqa: BLE001
@@ -1464,6 +1587,11 @@ def main():
                          "appareil se connecte (la page la règle ensuite à la forme de son "
                          "écran) ; défaut 1746x806, la taille qu'un iPhone à l'horizontale "
                          "demande par défaut")
+    ap.add_argument("--source", choices=("auto", "local", "session"), default="auto",
+                    help="image envoyée : auto (l'écran du Mac ; si quelqu'un d'autre est devant "
+                         "l'écran, la session de ce compte à part, par le Partage d'écran ; "
+                         "défaut), local (toujours l'écran du Mac) ou session (toujours par le "
+                         "Partage d'écran)")
     ap.add_argument("--dry-run", action="store_true",
                     help="mire + entrées journalisées (test sans Mac)")
     args = ap.parse_args()
@@ -1505,6 +1633,10 @@ def main():
             keeper.start()
         inp = QuartzInput()
         source = ScreenSource(args.max_width, args.fps, inp)
+        if args.source == "auto":
+            source = AutoSource(source, SessionSource(args.max_width))
+        elif args.source == "session":
+            source = SessionSource(args.max_width)
 
     app = web.Application()
     app.update(token=load_token(args.new_token), password=load_password(), totp=load_totp(),

@@ -233,8 +233,15 @@ function connectWS() {
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.t === 'console') {
-      away = m.on ? '' : (m.user ? `${m.user} utilise l’écran du Mac.` : 'Le Mac est sur sa fenêtre de connexion.')
-        + ' L’image est figée, le clavier et la souris sont bloqués.';
+      /* m.remote : ta session ouverte à part par le Partage d'écran (null, wait, ok, ou l'erreur). */
+      const who = m.user ? `${m.user} utilise l’écran du Mac.` : 'Le Mac est sur sa fenêtre de connexion.';
+      if (m.on) away = '';
+      else if (m.remote === 'ok') {
+        away = '';
+        showHint(`${who} Tu vois ta session à part. Le clavier et la souris ne marchent pas encore.`, 8000);
+      } else if (m.remote === 'wait') away = `${who} Ouverture de ta session à part…`;
+      else away = `${who} Le clavier et la souris sont bloqués. `
+        + (m.remote ? `Ta session à part ne s’ouvre pas : ${m.remote}.` : 'L’image est figée.');
       setStatus(lastStatus);
       if (m.on) { sentScreen = ''; sendScreen(); }
       return;
