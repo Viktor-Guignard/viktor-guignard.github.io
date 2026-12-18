@@ -845,6 +845,16 @@ class ScreenSource:
         await asyncio.get_running_loop().run_in_executor(self.pool, self._idle)
 
 
+def _session_displays():
+    try:
+        import Quartz as Q
+        _, ids, n = Q.CGGetOnlineDisplayList(8, None, None)
+        return ", ".join("n° %d (%dx%d)" % (d, Q.CGDisplayPixelsWide(d), Q.CGDisplayPixelsHigh(d))
+                         for d in ids[:n]) or "aucun"
+    except Exception as e:  # noqa: BLE001
+        return "illisible (%s)" % e
+
+
 class SessionSource:
     """La session de l'utilisateur du serveur, prise par le Partage d'écran du Mac (rfb.py).
 
@@ -930,6 +940,11 @@ class SessionSource:
             time.sleep(0.03)
             return self._frame or self._black()
         if c.serial != self._serial:
+            if self._serial == -1:
+                # Pour le diagnostic : en session « à part », ce doit être un écran d'appoint du
+                # Partage d'écran, pas l'écran branché au Mac (vu le 18/12/2026 : les deux
+                # sessions mélangées sur l'écran réel après un essai de changement de taille).
+                log.info("Partage d'écran : écran vu par la session, %s", _session_displays())
             with c.lock:
                 serial = c.serial
                 frame = VideoFrame.from_ndarray(c.fb, format="bgra")
