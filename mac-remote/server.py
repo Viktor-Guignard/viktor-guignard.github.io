@@ -939,7 +939,9 @@ class SessionSource:
         if c.serial == 0:  # connecté, première image pas encore arrivée
             time.sleep(0.03)
             return self._frame or self._black()
-        if c.serial != self._serial:
+        if c.serial == self._serial:
+            c.nudge()
+        else:
             if self._serial == -1:
                 # Pour le diagnostic : en session « à part », ce doit être un écran d'appoint du
                 # Partage d'écran, pas l'écran branché au Mac (vu le 18/12/2026 : les deux

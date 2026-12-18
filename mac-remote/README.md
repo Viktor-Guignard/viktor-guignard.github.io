@@ -176,6 +176,12 @@ du 18/12/2026), mais l'écran de la personne devant le Mac est devenu noir penda
 donc ce n'est pas activé. `rfb_probe.py` est le script d'essai qui a servi à vérifier ce que
 le Partage d'écran accepte (protocole d'Apple, sans documentation officielle).
 
+Le serveur demande au Mac d'envoyer l'image dès qu'elle change : sans cela, sur un écran
+calme, une touche ou un mouvement n'apparaissait qu'au bout d'une à deux secondes (mesuré :
+1,3 s, contre 0,03 s maintenant). `test_session.py` vérifie ce mode : sans option, avec de
+fausses connexions ; avec `--live`, sur une vraie connexion, quand quelqu'un d'autre est devant
+l'écran et que la page est fermée.
+
 Si le Mac est sur sa fenêtre de connexion (personne devant l'écran), la page la montre et tu
 peux y ouvrir ta session. Dès que quelqu'un d'autre ouvre la sienne, le serveur referme cette
 connexion et rouvre ta session « à part » : il ne montre ni ne pilote jamais l'écran d'un autre.

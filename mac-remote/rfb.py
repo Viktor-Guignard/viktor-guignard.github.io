@@ -67,6 +67,11 @@ class RFBClient:
         self.closed, self.error = False, None
         self.mode, self.console_user = "console", ""
         self.encodings = (ENC_ZLIB, ENC_RAW, ENC_DESKTOP_SIZE)
+        # push : le Mac envoie l'image dès qu'elle change (message 0x09 d'Apple). Sans lui, sur
+        # un écran calme, une touche ou un mouvement n'apparaît qu'au bout d'une à deux secondes.
+        # poll : redemander quand même une mise à jour après chacune.
+        self.push, self.poll = True, False
+        self._asked = time.monotonic()  # dernière demande d'image, ou dernière image reçue
 
     # ------------------------------------------------------------ connexion
 
@@ -172,6 +177,7 @@ class RFBClient:
         send(struct.pack(">BxH", 2, len(encs)) + b"".join(struct.pack(">i", e) for e in encs))
         self.fb = np.zeros((self.height, self.width, 4), np.uint8)
         self._request(False)
+        self._auto_update()
 
     def _send(self, data):
         with self._send_lock:
@@ -181,7 +187,22 @@ class RFBClient:
             sock.sendall(data)
 
     def _request(self, incremental):
+        self._asked = time.monotonic()
         self._send(struct.pack(">BBHHHH", 3, incremental, 0, 0, self.width, self.height))
+
+    def nudge(self, after=1.0):
+        """Filet de sécurité de l'envoi automatique : sans image depuis `after` secondes,
+        redemander ce qui a changé (sans effet si l'écran est simplement immobile)."""
+        if not self.closed and time.monotonic() - self._asked > after:
+            try:
+                self._request(True)
+            except (OSError, RFBError):
+                pass
+
+    def _auto_update(self):
+        """AutoFrameBufferUpdate d'Apple : pousser l'image de toute la surface, sans délai."""
+        if self.push:
+            self._send(struct.pack(">BxHI4xHH", 0x09, 1, 0, self.width, self.height))
 
     # -------------------------------------------------------------- entrées
     # Après l'authentification d'Apple, le Mac ignore les événements RFB ordinaires (types 4
@@ -256,7 +277,12 @@ class RFBClient:
                     with self.lock:
                         self.fb[y:y + h, x:x + w] = np.frombuffer(pix, np.uint8).reshape(h, w, 4)
                 self.serial += 1
-                self._request(not full)
+                self._asked = time.monotonic()
+                if full:  # nouvelle taille : tout redemander, et réarmer l'envoi automatique
+                    self._request(False)
+                    self._auto_update()
+                elif self.poll or not self.push:
+                    self._request(True)
             elif kind == 1:  # palette : jamais en 32 bits, on la saute
                 recv(struct.unpack(">xHH", recv(5))[1] * 6)
             elif kind == 2:  # sonnerie
