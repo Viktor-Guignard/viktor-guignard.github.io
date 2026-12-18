@@ -37,6 +37,8 @@
     color: var(--ink-dim); font-size: 13px; white-space: nowrap;
   }
   #status[hidden] { display: none; }
+  #status.away { white-space: normal; max-width: 80%; text-align: center; border-radius: 16px;
+                 color: var(--ink); line-height: 1.4; }
   /* Plusieurs écrans : pastille par-dessus l'image (visible aussi à l'horizontale). */
   #btn-display, #btn-unfull, #btn-film {
     position: absolute; right: 8px; top: 8px; z-index: 2;
@@ -212,7 +214,15 @@ const video = $('video'), statusEl = $('status'), cursorEl = $('cursor'), screen
 /* Ordinateur (souris ou trackpad, vrai clavier) : pas de clavier ni de trackpad à l'écran. */
 const computer = matchMedia('(hover: hover) and (pointer: fine)').matches;
 
-function setStatus(text) { statusEl.hidden = !text; if (text) statusEl.textContent = text; }
+/* `away` : quelqu'un d'autre est devant l'écran du Mac ; ce message passe avant les autres. */
+let away = '', lastStatus = 'Connexion…';
+function setStatus(text) {
+  lastStatus = text;
+  const shown = away || text;
+  statusEl.hidden = !shown;
+  statusEl.classList.toggle('away', !!away);
+  if (shown) statusEl.textContent = shown;
+}
 
 /* ------------------------------------------------ canal de commandes */
 let ws = null, queue = [];
@@ -222,13 +232,20 @@ function connectWS() {
   ws.onopen = () => { sentScreen = ''; sendScreen(); queue.splice(0).forEach(m => ws.send(m)); };
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
+    if (m.t === 'console') {
+      away = m.on ? '' : (m.user ? `${m.user} utilise l’écran du Mac.` : 'Le Mac est sur sa fenêtre de connexion.')
+        + ' L’image est figée, le clavier et la souris sont bloqués.';
+      setStatus(lastStatus);
+      if (m.on) { sentScreen = ''; sendScreen(); }
+      return;
+    }
     if (m.t !== 'cursor') return;
     placeCursor(m.x, m.y);
     const btn = $('btn-display');
     btn.hidden = !(m.n > 1);
     if (m.n > 1) btn.textContent = `Écran ${m.d + 1}/${m.n}`;
   };
-  ws.onclose = () => { ws = null; checkSession(); setTimeout(connectWS, 1000); };
+  ws.onclose = () => { ws = null; away = ''; setStatus(lastStatus); checkSession(); setTimeout(connectWS, 1000); };
 }
 /* Taille de l'écran virtuel du Mac, en points rendus en Retina, à la forme de cet écran (à
    l'horizontale) : plein écran = image sans bandes noires. Par défaut, la surface d'un

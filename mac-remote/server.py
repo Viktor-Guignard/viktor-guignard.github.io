@@ -20,6 +20,7 @@ import html
 import json
 import logging
 import os
+import pwd
 import secrets
 import socket
 import struct
@@ -416,6 +417,37 @@ class QuartzInput:
                 Q.CGEventSetFlags(ev, 0)
                 Q.CGEventKeyboardSetUnicodeString(ev, len(key.encode("utf-16-le")) // 2, key)
             Q.CGEventPost(Q.kCGHIDEventTap, ev)
+
+
+_console = {"at": 0.0, "on": True, "user": ""}
+
+
+def console_state():
+    """(la session de ce serveur est-elle celle devant l'écran ?, nom de la personne devant).
+
+    Avec le changement rapide d'utilisateur, une session passée en arrière-plan continue de
+    tourner, mais sa capture se fige et CGEventPost(kCGHIDEventTap) envoie le clavier et la
+    souris à la session affichée, donc à quelqu'un d'autre : il ne faut alors rien injecter.
+    Le nom est vide si personne n'est connecté devant l'écran (fenêtre de connexion)."""
+    now = time.monotonic()
+    if sys.platform != "darwin" or now - _console["at"] < 0.5:
+        return _console["on"], _console["user"]
+    import Quartz as Q
+    session = Q.CGSessionCopyCurrentDictionary()
+    on = bool(session and session.get("kCGSSessionOnConsoleKey"))
+    user = ""
+    if not on:
+        try:
+            owner = pwd.getpwuid(os.stat("/dev/console").st_uid)
+            if owner.pw_uid >= 500:
+                user = owner.pw_gecos.split(",")[0] or owner.pw_name
+        except (OSError, KeyError):
+            pass
+    if on != _console["on"]:
+        log.info("écran du Mac : %s", "de retour sur cette session" if on else
+                 "utilisé par %s, clavier et souris bloqués" % (user or "la fenêtre de connexion"))
+    _console.update(at=now, on=on, user=user)
+    return on, user
 
 
 def _mods(msg):
@@ -1294,8 +1326,12 @@ async def ws_handler(request):
     log.info("télécommande connectée depuis %s", request.remote)
 
     async def push_cursor():
-        last = None
+        last, console = None, (True, "")
         while not ws.closed:
+            state = console_state()
+            if state != console:  # quelqu'un d'autre devant l'écran : la page le dit
+                console = state
+                await ws.send_json({"t": "console", "on": state[0], "user": state[1]})
             try:
                 pos = inp.cursor()
             except Exception:  # noqa: BLE001
@@ -1313,6 +1349,8 @@ async def ws_handler(request):
                 continue
             try:
                 data = json.loads(msg.data)
+                if not console_state()[0]:
+                    continue  # ces entrées iraient à la personne devant l'écran
                 if data.get("t") == "screen":  # taille voulue pour l'écran du Mac
                     keeper = request.app["keeper"]
                     if keeper:
@@ -1330,6 +1368,8 @@ async def ws_handler(request):
     finally:
         sockets.discard(ws)
         task.cancel()
+        if not console_state()[0]:
+            getattr(inp, "down", set()).clear()
         for b in MOUSE_BUTTONS:  # ne jamais laisser un bouton enfoncé
             if b in getattr(inp, "down", ()):
                 inp.button(b, False)
