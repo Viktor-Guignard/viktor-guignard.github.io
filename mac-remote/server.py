@@ -419,6 +419,207 @@ class QuartzInput:
             Q.CGEventPost(Q.kCGHIDEventTap, ev)
 
 
+# Touches spéciales et de modification en « keysyms » X11, la langue du Partage d'écran.
+# Vérifié sur macOS 27 : Alt_L (0xFFE9) vaut ⌘ et Meta_L (0xFFE7) vaut ⌥.
+KEYSYMS = {
+    "Enter": 0xFF0D, "Tab": 0xFF09, "Space": 0x20, "Backspace": 0xFF08, "Escape": 0xFF1B,
+    "ArrowLeft": 0xFF51, "ArrowUp": 0xFF52, "ArrowRight": 0xFF53, "ArrowDown": 0xFF54,
+    "Delete": 0xFFFF, "Home": 0xFF50, "End": 0xFF57, "PageUp": 0xFF55, "PageDown": 0xFF56,
+    **{"F%d" % i: 0xFFBD + i for i in range(1, 13)},
+}
+MOD_KEYSYMS = {"shift": 0xFFE1, "ctrl": 0xFFE3, "alt": 0xFFE7, "cmd": 0xFFE9}
+BUTTON_MASKS = {"left": 1, "right": 2, "middle": 4}
+
+
+def _keysym(char):
+    cp = ord(char)
+    if cp in (10, 13):
+        return KEYSYMS["Enter"]
+    if cp == 9:
+        return KEYSYMS["Tab"]
+    if cp < 0x20 or cp == 0x7F:
+        return None
+    return cp if cp <= 0xFF else 0x01000000 + cp
+
+
+class SessionInput:
+    """Clavier et souris vers la session « à part », par la connexion de SessionSource.
+
+    Même interface que QuartzInput. Le Partage d'écran traduit lui-même chaque caractère en
+    touche de la disposition de la session (AZERTY, ⇧ et ⌥ compris) ; un caractère absent de
+    la disposition (emoji) est ignoré par le Mac."""
+
+    def __init__(self, source, keycodes=None):
+        self.source = source
+        self.keycodes = keycodes or {}  # caractère -> code de touche (raccourcis)
+        self.base = {}  # code de touche -> caractère sans modificateur
+        try:
+            _, translate = _keyboard_layout()
+            self.base = {c: translate(c, 0) for c in CHAR_KEYCODES}
+        except Exception as e:  # noqa: BLE001
+            log.warning("disposition clavier illisible pour la session à part (%s)", e)
+        self.down = set()
+        self.x = self.y = None
+        self.last_click = (0.0, 0.0, 0.0, None)
+        self.click_state = 1
+        self.held = []  # touches de modification tenues pendant un clic
+
+    def _client(self):
+        c = self.source.client
+        return c if c is not None and not c.closed and c.can_control and c.serial else None
+
+    def ready(self):
+        return self._client() is not None
+
+    def _pos(self, c):
+        if self.x is None or not (0 <= self.x < c.width and 0 <= self.y < c.height):
+            self.x, self.y = c.width / 2, c.height / 2
+        return self.x, self.y
+
+    def _mask(self):
+        return sum(BUTTON_MASKS[b] for b in self.down)
+
+    def _mods(self, c, mods, down):
+        for m in (mods if down else reversed(mods)):
+            c.key_event(MOD_KEYSYMS[m], down)
+
+    def cursor(self):
+        c = self._client()
+        if c is None:
+            return None
+        x, y = self._pos(c)
+        return x / c.width, y / c.height, 0, 1
+
+    def next_display(self):
+        pass
+
+    def _goto(self, c, x, y):
+        self.x, self.y = min(max(x, 0), c.width - 1), min(max(y, 0), c.height - 1)
+        c.pointer_event(self.x, self.y, self._mask(), self.click_state)
+
+    def move(self, dx, dy):
+        c = self._client()
+        if c:
+            x, y = self._pos(c)
+            self._goto(c, x + dx, y + dy)
+
+    def move_to(self, nx, ny, mods=()):
+        c = self._client()
+        if c:
+            self._goto(c, nx * c.width, ny * c.height)
+
+    def button(self, button, down, drag=False, mods=()):
+        c = self._client()
+        if c is None:
+            self.down.clear()
+            return
+        x, y = self._pos(c)
+        if down:
+            t, lx, ly, lb = self.last_click
+            near = abs(x - lx) <= DOUBLE_CLICK_PX and abs(y - ly) <= DOUBLE_CLICK_PX
+            if not drag and lb == button and near and time.monotonic() - t < DOUBLE_CLICK_S:
+                self.click_state = min(self.click_state + 1, 3)
+            else:
+                self.click_state = 1
+            self.last_click = (time.monotonic(), x, y, button)
+            self.held = list(mods)
+            if self.held:  # ⌘-clic, ⇧-clic… : le Mac met un instant à tenir compte de la touche
+                self._mods(c, self.held, True)
+                time.sleep(0.03)
+            self.down.add(button)
+        else:
+            self.down.discard(button)
+        c.pointer_event(x, y, self._mask(), self.click_state)
+        if not down and not self.down:
+            self._mods(c, self.held, False)
+            self.held = []
+
+    def scroll(self, dx, dy, mods=()):
+        c = self._client()
+        if c:
+            x, y = self._pos(c)
+            self._mods(c, mods, True)
+            c.scroll_event(dx, dy, x, y)
+            self._mods(c, mods, False)
+
+    def key(self, key, mods, phys=None):
+        c = self._client()
+        if c is None:
+            return
+        special = KEYSYMS.get(key)
+        if special is None and not set(mods) & {"cmd", "ctrl", "alt"}:
+            for char in key:  # texte : le Mac choisit la touche, ⇧ et ⌥ compris
+                sym = _keysym(char)
+                if sym:
+                    c.key_event(sym, True)
+                    c.key_event(sym, False)
+            return
+        if special is None:  # raccourci : la touche à cette position, sans ⇧ ni ⌥ ajoutés
+            code = self.keycodes.get(key.lower()) if key else None
+            if code is None:
+                code = phys
+            char = self.base.get(code) if code is not None else None
+            special = _keysym(char or key[:1]) if (char or key) else None
+            if special is None:
+                log.warning("pas de touche pour %r dans la disposition active", key)
+                return
+        self._mods(c, mods, True)
+        c.key_event(special, True)
+        c.key_event(special, False)
+        self._mods(c, mods, False)
+
+
+class AutoInput:
+    """Clavier et souris vers l'écran du Mac tant que la session du serveur est devant
+    l'écran ; sinon vers cette session « à part » dès que son image arrive ; sinon nulle part."""
+
+    def __init__(self, local, session):
+        self.local, self.session = local, session
+
+    def _target(self):
+        if console_state()[0]:
+            return self.local
+        return self.session if self.session.ready() else None
+
+    def ready(self):
+        return self._target() is not None
+
+    @property
+    def down(self):
+        t = self._target()
+        return t.down if t else set()
+
+    def displays_changed(self):
+        self.local.displays_changed()
+
+    def cursor(self):
+        t = self._target()
+        return t.cursor() if t else None
+
+    def _call(self, name, *a, **kw):
+        t = self._target()
+        if t:
+            getattr(t, name)(*a, **kw)
+
+    def next_display(self):
+        self._call("next_display")
+
+    def move(self, dx, dy):
+        self._call("move", dx, dy)
+
+    def move_to(self, nx, ny, mods=()):
+        self._call("move_to", nx, ny, mods)
+
+    def button(self, button, down, drag=False, mods=()):
+        self._call("button", button, down, drag=drag, mods=mods)
+
+    def scroll(self, dx, dy, mods=()):
+        self._call("scroll", dx, dy, mods)
+
+    def key(self, key, mods, phys=None):
+        self._call("key", key, mods, phys)
+
+
 _console = {"at": 0.0, "on": True, "user": ""}
 
 
@@ -1443,6 +1644,8 @@ async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=15)
     await ws.prepare(request)
     inp = request.app["input"]
+    # Entrées acceptées : toujours devant l'écran ; sinon seulement vers la session à part.
+    can_input = getattr(inp, "ready", None) or (lambda: console_state()[0])
     sockets = request.app["state"].setdefault("sockets", set())
     sockets.add(ws)
     log.info("télécommande connectée depuis %s", request.remote)
@@ -1472,11 +1675,11 @@ async def ws_handler(request):
                 continue
             try:
                 data = json.loads(msg.data)
-                if not console_state()[0]:
-                    continue  # ces entrées iraient à la personne devant l'écran
                 if data.get("t") == "screen":  # taille voulue pour l'écran du Mac
                     keeper = request.app["keeper"]
-                    if keeper:
+                    if not console_state()[0]:
+                        pass  # l'écran du Mac est à quelqu'un d'autre : on n'y touche pas
+                    elif keeper:
                         await asyncio.to_thread(keeper.fit, data.get("w"), data.get("h"))
                         if hasattr(inp, "displays_changed"):
                             inp.displays_changed()
@@ -1484,14 +1687,14 @@ async def ws_handler(request):
                         log.info("écran demandé : %sx%s points", data.get("w"), data.get("h"))
                     else:
                         log.info("écran demandé : taille par défaut")
-                else:
+                elif can_input():  # sinon ces entrées iraient à la personne devant l'écran
                     handle_input(inp, data)
             except Exception as e:  # noqa: BLE001
                 log.warning("message ignoré (%s) : %.80s", e, msg.data)
     finally:
         sockets.discard(ws)
         task.cancel()
-        if not console_state()[0]:
+        if not can_input():
             getattr(inp, "down", set()).clear()
         for b in MOUSE_BUTTONS:  # ne jamais laisser un bouton enfoncé
             if b in getattr(inp, "down", ()):
@@ -1634,7 +1837,9 @@ def main():
         inp = QuartzInput()
         source = ScreenSource(args.max_width, args.fps, inp)
         if args.source == "auto":
-            source = AutoSource(source, SessionSource(args.max_width))
+            session = SessionSource(args.max_width)
+            source = AutoSource(source, session)
+            inp = AutoInput(inp, SessionInput(session, inp.keycodes))
         elif args.source == "session":
             source = SessionSource(args.max_width)
 

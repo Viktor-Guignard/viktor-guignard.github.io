@@ -18,6 +18,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 import zlib
 
 import numpy as np
@@ -57,6 +58,9 @@ class RFBClient:
         self.host, self.port, self.name, self.timeout = host, port, name, timeout
         self.sock = None
         self.lock = threading.Lock()  # protège fb pendant qu'une image est copiée
+        self._send_lock = threading.Lock()  # entrées et demandes d'image partent de deux fils
+        self._key = None  # clé de session de l'authentification : chiffre les entrées
+        self.can_control = False
         self.fb = None
         self.width = self.height = 0
         self.serial = 0  # augmente à chaque mise à jour reçue
@@ -85,7 +89,7 @@ class RFBClient:
         threading.Thread(target=self._run, name="rfb", daemon=True).start()
 
     def _handshake(self, user, password, choice):
-        send, recv = self.sock.sendall, self._recv
+        send, recv = self._send, self._recv
         version = recv(12)
         if not version.startswith(b"RFB 003.889"):
             raise RFBError("ce n'est pas le Partage d'écran d'un Mac (%r)" % version[:11])
@@ -106,6 +110,7 @@ class RFBClient:
         u, pw = user.encode(), password.encode()
         if len(u) > 63 or len(pw) > 63:
             raise RFBError("nom ou mot de passe trop long pour le Partage d'écran")
+        self._key = key
         cred = bytearray(os.urandom(128))
         cred[0:len(u) + 1], cred[64:64 + len(pw) + 1] = u + b"\0", pw + b"\0"
         send(_aes_ecb(key, cred) + pow(g, b, p).to_bytes(keylen, "big"))
@@ -123,6 +128,7 @@ class RFBClient:
             flags = struct.unpack(">I", name[2:6])[0]
         if flags & 0x08:
             raise RFBError("le Mac interdit la capture de cet écran")
+        self.can_control = bool(flags & 0x02) and not flags & 0x01
 
         if flags & 0x04:  # quelqu'un d'autre est devant l'écran : le Mac demande quelle session
             payload = recv(struct.unpack(">H", recv(2))[0])
@@ -165,8 +171,51 @@ class RFBClient:
         self.fb = np.zeros((self.height, self.width, 4), np.uint8)
         self._request(False)
 
+    def _send(self, data):
+        with self._send_lock:
+            sock = self.sock
+            if sock is None:
+                raise RFBError("connexion fermée")
+            sock.sendall(data)
+
     def _request(self, incremental):
-        self.sock.sendall(struct.pack(">BBHHHH", 3, incremental, 0, 0, self.width, self.height))
+        self._send(struct.pack(">BBHHHH", 3, incremental, 0, 0, self.width, self.height))
+
+    # -------------------------------------------------------------- entrées
+    # Après l'authentification d'Apple, le Mac ignore les événements RFB ordinaires (types 4
+    # et 5) : il attend le message 0x10, un bloc AES de 16 octets chiffré avec la clé de session.
+
+    def _event(self, head, block):
+        struct.pack_into(">I", block, 6, int(time.monotonic() * 1e6) & 0xFFFFFFFF | 1)
+        self._send(bytes([0x10, head]) + _aes_ecb(self._key, block))
+
+    def key_event(self, keysym, down):
+        block = bytearray(16)
+        block[0], block[1] = 0xFF, bool(down)
+        struct.pack_into(">I", block, 2, keysym)
+        self._event(0x00, block)
+
+    def pointer_event(self, x, y, mask, clicks=1):
+        """`mask` : bit 0 gauche, bit 1 droit, bit 2 milieu (numéros de boutons de macOS),
+        8 et 16 pour un cran de molette vers le haut ou le bas."""
+        block = bytearray(16)
+        block[10], block[11] = 0xFF, mask
+        struct.pack_into(">HH", block, 12, min(max(int(x), 0), self.width - 1),
+                         min(max(int(y), 0), self.height - 1))
+        self._event(0x01 | min(max(clicks, 1), 7) << 1, block)
+
+    def scroll_event(self, dx, dy, x, y):
+        """Défilement au point près (message 0x17 d'Apple, molette « continue », en clair).
+        Positif : vers le haut ou vers la gauche, comme un événement de défilement de macOS."""
+        m = bytearray(58)
+        struct.pack_into(">BxHHH", m, 0, 0x17, 54, 1, 11)
+        struct.pack_into(">hhh", m, 8, round(dx / 10), round(dy / 10), 0)  # en lignes
+        struct.pack_into(">iii", m, 0x0E, int(dx / 10 * 65536), int(dy / 10 * 65536), 0)
+        struct.pack_into(">iii", m, 0x1A, int(dx), int(dy), 0)  # en points
+        struct.pack_into(">IIII", m, 0x26, 0, 0, 0, 2)  # sans phase, 2 = continu
+        struct.pack_into(">HH", m, 0x36, min(max(int(x), 0), self.width - 1),
+                         min(max(int(y), 0), self.height - 1))
+        self._send(bytes(m))
 
     # -------------------------------------------------------------- lecture
 

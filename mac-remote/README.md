@@ -167,8 +167,10 @@ security add-generic-password -U -s mac-remote-rfb -a "$USER" -w
 Le serveur le relit à chaque connexion et ne l'écrit nulle part. Pour le retirer :
 `security delete-generic-password -s mac-remote-rfb -a "$USER"`.
 
-Pour l'instant, seule l'image passe : le clavier et la souris restent bloqués tant que
-l'autre personne est devant l'écran. `rfb_probe.py` est le script d'essai qui a servi à
+Le clavier, la souris et le défilement passent par la même connexion et n'agissent que dans
+ta session. Le Mac y traduit chaque caractère en touche de ta disposition (AZERTY compris) ;
+un caractère absent de la disposition (emoji) n'est pas tapé. L'écran de ta session garde
+pour l'instant la taille de l'écran du Mac. `rfb_probe.py` est le script d'essai qui a servi à
 vérifier ce que le Partage d'écran accepte (protocole d'Apple, sans documentation officielle).
 
 ## Sans écran branché (Mac mini)

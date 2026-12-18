@@ -238,7 +238,7 @@ function connectWS() {
       if (m.on) away = '';
       else if (m.remote === 'ok') {
         away = '';
-        showHint(`${who} Tu vois ta session à part. Le clavier et la souris ne marchent pas encore.`, 8000);
+        showHint(`${who} Tu es sur ta session, à part.`, 6000);
       } else if (m.remote === 'wait') away = `${who} Ouverture de ta session à part…`;
       else away = `${who} Le clavier et la souris sont bloqués. `
         + (m.remote ? `Ta session à part ne s’ouvre pas : ${m.remote}.` : 'L’image est figée.');
