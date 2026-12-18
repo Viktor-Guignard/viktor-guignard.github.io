@@ -646,7 +646,7 @@ def console_state():
             pass
     if on != _console["on"]:
         log.info("écran du Mac : %s", "de retour sur cette session" if on else
-                 "utilisé par %s, clavier et souris bloqués" % (user or "la fenêtre de connexion"))
+                 "utilisé par %s, entrées locales bloquées" % (user or "la fenêtre de connexion"))
     _console.update(at=now, on=on, user=user)
     return on, user
 
