@@ -169,9 +169,16 @@ Le serveur le relit à chaque connexion et ne l'écrit nulle part. Pour le retir
 
 Le clavier, la souris et le défilement passent par la même connexion et n'agissent que dans
 ta session. Le Mac y traduit chaque caractère en touche de ta disposition (AZERTY compris) ;
-un caractère absent de la disposition (emoji) n'est pas tapé. L'écran de ta session garde
-pour l'instant la taille de l'écran du Mac. `rfb_probe.py` est le script d'essai qui a servi à
-vérifier ce que le Partage d'écran accepte (protocole d'Apple, sans documentation officielle).
+un caractère qu'aucune touche ne produit (emoji, flèche, symbole) est collé par le
+presse-papiers de ta session, qui retrouve son contenu une demi-seconde après. L'écran de ta
+session garde la taille de l'écran du Mac : lui donner une autre taille est possible (essai
+du 18/12/2026), mais l'écran de la personne devant le Mac est devenu noir pendant l'essai,
+donc ce n'est pas activé. `rfb_probe.py` est le script d'essai qui a servi à vérifier ce que
+le Partage d'écran accepte (protocole d'Apple, sans documentation officielle).
+
+Si le Mac est sur sa fenêtre de connexion (personne devant l'écran), la page la montre et tu
+peux y ouvrir ta session. Dès que quelqu'un d'autre ouvre la sienne, le serveur referme cette
+connexion et rouvre ta session « à part » : il ne montre ni ne pilote jamais l'écran d'un autre.
 
 ## Sans écran branché (Mac mini)
 

@@ -446,8 +446,9 @@ class SessionInput:
     """Clavier et souris vers la session « à part », par la connexion de SessionSource.
 
     Même interface que QuartzInput. Le Partage d'écran traduit lui-même chaque caractère en
-    touche de la disposition de la session (AZERTY, ⇧ et ⌥ compris) ; un caractère absent de
-    la disposition (emoji) est ignoré par le Mac."""
+    touche de la disposition de la session (AZERTY, ⇧ et ⌥ compris). Un caractère qu'aucune
+    touche ne produit (emoji, flèche, symbole) serait ignoré par le Mac : ce texte-là passe
+    par le presse-papiers de la session, collé avec ⌘V, puis le presse-papiers est remis."""
 
     def __init__(self, source, keycodes=None):
         self.source = source
@@ -463,10 +464,17 @@ class SessionInput:
         self.last_click = (0.0, 0.0, 0.0, None)
         self.click_state = 1
         self.held = []  # touches de modification tenues pendant un clic
+        self._clip_lock = threading.Lock()
+        self._clip = None  # (presse-papiers d'avant le collage, minuterie qui le remet)
+        self._pasted_at = 0.0
 
     def _client(self):
         c = self.source.client
-        return c if c is not None and not c.closed and c.can_control and c.serial else None
+        if c is None or c.closed or not c.can_control or not c.serial:
+            return None
+        if c.mode != "own" and console_state()[1]:
+            return None  # ce serait l'écran de la personne devant le Mac : jamais
+        return c
 
     def ready(self):
         return self._client() is not None
@@ -478,6 +486,55 @@ class SessionInput:
 
     def _mask(self):
         return sum(BUTTON_MASKS[b] for b in self.down)
+
+    def _paste(self, c, text):
+        """Colle `text` dans la session : le serveur tourne dans cette session, c'est donc le
+        même presse-papiers. Ce qu'il contenait est remis une demi-seconde plus tard."""
+        from AppKit import NSPasteboard, NSPasteboardItem, NSPasteboardTypeString
+
+        pb = NSPasteboard.generalPasteboard()
+        # Laisser à l'application le temps de lire le collage précédent avant de le remplacer.
+        time.sleep(max(0.0, self._pasted_at + 0.2 - time.monotonic()))
+        with self._clip_lock:
+            if self._clip is None:
+                saved = []
+                for item in pb.pasteboardItems() or ():
+                    data = [(t, item.dataForType_(t)) for t in item.types()]
+                    saved.append([(t, d) for t, d in data if d is not None])
+            else:  # un collage vient d'avoir lieu : garder ce qui était là avant lui
+                saved, timer = self._clip
+                timer.cancel()
+            pb.clearContents()
+            pb.setString_forType_(text, NSPasteboardTypeString)
+            mine = pb.changeCount()
+
+            def restore():
+                with self._clip_lock:
+                    if self._clip is None or self._clip[1] is not timer:
+                        return
+                    self._clip = None
+                    if pb.changeCount() != mine:
+                        return  # autre chose a été copié entre-temps : ne pas l'écraser
+                    pb.clearContents()
+                    items = []
+                    for types in saved:
+                        item = NSPasteboardItem.alloc().init()
+                        for t, d in types:
+                            item.setData_forType_(d, t)
+                        items.append(item)
+                    if items:
+                        pb.writeObjects_(items)
+
+            timer = threading.Timer(0.6, restore)
+            timer.daemon = True
+            self._clip = (saved, timer)
+            timer.start()
+        c.key_event(MOD_KEYSYMS["cmd"], True)
+        time.sleep(0.03)
+        c.key_event(0x76, True)  # v
+        c.key_event(0x76, False)
+        c.key_event(MOD_KEYSYMS["cmd"], False)
+        self._pasted_at = time.monotonic()
 
     def _mods(self, c, mods, down):
         for m in (mods if down else reversed(mods)):
@@ -548,6 +605,12 @@ class SessionInput:
             return
         special = KEYSYMS.get(key)
         if special is None and not set(mods) & {"cmd", "ctrl", "alt"}:
+            if any(ord(ch) >= 0x2190 for ch in key):  # flèches, symboles, emoji : aucune touche
+                try:
+                    self._paste(c, key)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("collage du texte impossible dans la session à part (%s)", e)
+                return
             for char in key:  # texte : le Mac choisit la touche, ⇧ et ⌥ compris
                 sym = _keysym(char)
                 if sym:
@@ -829,6 +892,14 @@ class SessionSource:
             return None
         finally:
             del password
+        on, other = console_state()
+        if client.mode != "own" and not on and other:
+            # Le Mac n'a pas demandé quelle session ouvrir : cette connexion montrerait, et
+            # piloterait, l'écran de la personne assise devant le Mac.
+            client.close()
+            self.state = "le Mac n'a pas proposé d'ouvrir ta session à part"
+            log.warning("Partage d'écran : %s", self.state)
+            return None
         log.info("capture : Partage d'écran, session %s (%s), %dx%d",
                  self.user, client.mode, client.width, client.height)
         self._serial = -1
@@ -838,6 +909,14 @@ class SessionSource:
         c = self.client
         if c is not None and c.closed:
             self.state, self.client, c = c.error or "connexion perdue", None, None
+        on, other = console_state()
+        if c is not None and c.mode != "own" and not on and other:
+            # Connexion ouverte sur la fenêtre de connexion du Mac, où quelqu'un d'autre vient
+            # d'ouvrir sa session : elle suit l'écran du Mac, donc le sien. La refaire « à part ».
+            c.close()
+            self.state, self.client, c, self._frame = "wait", None, None, None
+            self.retry_at = 0.0
+            log.info("Partage d'écran : %s est devant l'écran, reconnexion à part", other)
         if c is None:
             if time.monotonic() < self.retry_at:
                 time.sleep(0.03)
@@ -856,7 +935,8 @@ class SessionSource:
                 frame = VideoFrame.from_ndarray(c.fb, format="bgra")
             w, h = _even_size(frame.width, frame.height, self.max_width)
             self._frame, self._serial = frame.reformat(width=w, height=h, format="yuv420p"), serial
-            self.state = "ok"
+            # Sans session devant l'écran, le Mac montre sa fenêtre de connexion (« login »).
+            self.state = "ok" if c.mode == "own" or console_state()[0] else "login"
         return self._frame
 
     async def frame(self):

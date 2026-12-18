@@ -66,6 +66,7 @@ class RFBClient:
         self.serial = 0  # augmente à chaque mise à jour reçue
         self.closed, self.error = False, None
         self.mode, self.console_user = "console", ""
+        self.encodings = (ENC_ZLIB, ENC_RAW, ENC_DESKTOP_SIZE)
 
     # ------------------------------------------------------------ connexion
 
@@ -78,15 +79,16 @@ class RFBClient:
             buf += chunk
         return bytes(buf)
 
-    def connect(self, user, password, choice="own"):
+    def connect(self, user, password, choice="own", start=True):
         self.sock = socket.create_connection((self.host, self.port), timeout=self.timeout)
         try:
             self._handshake(user, password, choice)
         except Exception:
             self.close()
             raise
-        self.sock.settimeout(None)
-        threading.Thread(target=self._run, name="rfb", daemon=True).start()
+        if start:  # sinon l'appelant lit lui-même la suite (essais)
+            self.sock.settimeout(None)
+            threading.Thread(target=self._run, name="rfb", daemon=True).start()
 
     def _handshake(self, user, password, choice):
         send, recv = self._send, self._recv
@@ -166,7 +168,7 @@ class RFBClient:
         send(bytes(info) + bytes([0x0A, 0, 0, 1]) + bytes([0x0D, 1, 0, 0, 0, 0, 0, 0]))
         # Pixels sur 4 octets B, G, R, X : le « bgra » de la vidéo
         send(struct.pack(">B3xBBBBHHHBBB3x", 0, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0))
-        encs = (ENC_ZLIB, ENC_RAW, ENC_DESKTOP_SIZE)
+        encs = self.encodings
         send(struct.pack(">BxH", 2, len(encs)) + b"".join(struct.pack(">i", e) for e in encs))
         self.fb = np.zeros((self.height, self.width, 4), np.uint8)
         self._request(False)
