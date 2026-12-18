@@ -1282,6 +1282,11 @@ class VirtualDisplayKeeper:
             return
         want = self.mode == "always" or not self._others()
         if want and self.vd is None:
+            if not console_state()[0]:
+                # Session en arrière-plan (quelqu'un d'autre est devant l'écran) : la liste des
+                # écrans n'y est pas fiable, et un écran virtuel créé d'ici touche l'affichage
+                # de tout le Mac, donc l'écran de l'autre personne. Vu le 18/12/2026 à 20:58.
+                return
             try:
                 self.vd = VirtualDisplay(*self.size)
             except Exception as e:  # noqa: BLE001 — sans écran virtuel, le serveur continue
